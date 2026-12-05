@@ -17,16 +17,20 @@ import {
   PaginationPrevious,
 } from "@/components/ui/pagination";
 import getShortAlt from "@/lib/fallback";
-import NetflixSpinner from '@/components/NetflixSpinner';
 import { slugify } from "@/lib/utils";
 
-const CACHE_VERSION = "v1.1";
-const CACHE_KEY = `flixport_catalog_cache_${CACHE_VERSION}`;
+const CACHE_VERSION = "v2";
+const CACHE_PREFIX = `flixport_catalog_cache_${CACHE_VERSION}_`;
+const CACHE_TTL_MS = 5 * 60 * 1000;
 const HomePage = () => {
   const navigate = useNavigate();
-  const [allContent, setAllContent] = useState([]);
+  const [content, setContent] = useState([]);
+  const [totalItems, setTotalItems] = useState(0);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
+  const [errorMessage, setErrorMessage] = useState('');
+  const [retryCount, setRetryCount] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   
   // Pagination State
@@ -37,104 +41,132 @@ const HomePage = () => {
   const contentRef = useRef(null);
 
   useEffect(() => {
-    fetchAllContent();
+    try {
+      const oldCacheKeys = [];
+      for (let index = 0; index < localStorage.length; index += 1) {
+        const key = localStorage.key(index);
+        if (
+          key &&
+          (key === 'flixport_catalog_cache' ||
+            (key.startsWith('flixport_catalog_cache_') && !key.startsWith(CACHE_PREFIX)))
+        ) {
+          oldCacheKeys.push(key);
+        }
+      }
+      oldCacheKeys.forEach((key) => localStorage.removeItem(key));
+    } catch (error) {
+      console.warn('Old catalog cache could not be cleared:', error);
+    }
   }, []);
 
-  // Reset pagination on search
   useEffect(() => {
-    setCurrentPage(1);
+    const timeoutId = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery.trim());
+    }, 300);
+
+    return () => clearTimeout(timeoutId);
   }, [searchQuery]);
 
-  const fetchAllContent = async () => {
-    let cachedData = null;
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [debouncedSearchQuery]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const cacheKey = `${CACHE_PREFIX}${currentPage}_${encodeURIComponent(debouncedSearchQuery.toLowerCase())}`;
+    let cachedPage = null;
+
     try {
-      // 0. Purge old cache versions
-      const keysToRemove = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key && (key.startsWith('flixport_catalog_cache_') || key === 'flixport_catalog_cache') && key !== CACHE_KEY) {
-          keysToRemove.push(key);
+      const cachedValue = localStorage.getItem(cacheKey);
+      if (cachedValue) {
+        const parsed = JSON.parse(cachedValue);
+        const isFresh = Date.now() - parsed.cachedAt < CACHE_TTL_MS;
+        const hasValidData = Array.isArray(parsed.items) && Number.isInteger(parsed.total);
+        if (isFresh && hasValidData) {
+          cachedPage = parsed;
+        } else {
+          localStorage.removeItem(cacheKey);
         }
       }
-      keysToRemove.forEach(k => localStorage.removeItem(k));
-
-      // 1. Safe Cache Loading
-      cachedData = localStorage.getItem(CACHE_KEY);
-      if (cachedData) {
-        try {
-          const parsed = JSON.parse(cachedData);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            setAllContent(parsed);
-            setLoading(false); 
-          }
-        } catch (e) {
-          console.error("Cache parsing failed", e);
-          localStorage.removeItem(CACHE_KEY); // Purge corrupt cache
-        }
-      } else {
-        setLoading(true);
-      }
-
-      // 2. Background Fetch with individual error handling
-      // Taake agar ek API fail ho toh baqi chalti rahain
-      const [showsRes, seasonsRes, moviesRes] = await Promise.allSettled([
-        axios.get(`${API}/shows`),
-        axios.get(`${API}/seasons`),
-        axios.get(`${API}/movies`)
-      ]);
-
-      // Check results (Settled gives status 'fulfilled' or 'rejected')
-      const showsData = showsRes.status === 'fulfilled' ? showsRes.value.data : [];
-      const seasonsData = seasonsRes.status === 'fulfilled' ? seasonsRes.value.data : [];
-      const moviesData = moviesRes.status === 'fulfilled' ? moviesRes.value.data : [];
-
-      if (showsData.length === 0 && moviesData.length === 0 && !cachedData) {
-        throw new Error("No data received from any API");
-      }
-
-      const validShowIds = new Set(seasonsData.map(season => season.show_id));
-      const activeShows = showsData
-        .filter(show => validShowIds.has(show.id))
-        .map(show => ({ ...show, contentType: 'show' }));
-
-      const activeMovies = moviesData.map(movie => ({ ...movie, contentType: 'movie' }));
-
-      // Interleave shows and movies logic
-      const mergedContent = [];
-      const maxLength = Math.max(activeShows.length, activeMovies.length);
-      for (let i = 0; i < maxLength; i++) {
-        if (i < activeShows.length) mergedContent.push(activeShows[i]);
-        if (i < activeMovies.length) mergedContent.push(activeMovies[i]);
-      }
-
-      // 3. Update state and cache
-      if (mergedContent.length > 0) {
-        setAllContent(mergedContent);
-        localStorage.setItem(CACHE_KEY, JSON.stringify(mergedContent));
-      }
-      
     } catch (error) {
-      console.error('Error fetching content:', error);
-      if (!localStorage.getItem(CACHE_KEY)) {
-        toast.error('Failed to load content');
+      console.warn('Catalog cache could not be read:', error);
+      try {
+        localStorage.removeItem(cacheKey);
+      } catch (removeError) {
+        console.warn('Invalid catalog cache could not be removed:', removeError);
       }
-    } finally {
-      setLoading(false);
     }
-  };
 
-  const filteredContent = allContent.filter(item => {
-    const title = item.contentType === 'show' ? item.name : item.title;
-    return (title || "").toLowerCase().includes(searchQuery.toLowerCase());
-  });
+    setLoading(true);
+    if (cachedPage) {
+      setContent(cachedPage.items);
+      setTotalItems(cachedPage.total);
+    }
+    setErrorMessage('');
 
-  // Pagination Logic
-  const totalPages = Math.ceil(filteredContent.length / ITEMS_PER_PAGE);
+    axios.get(`${API}/catalog`, {
+      params: {
+        page: currentPage,
+        limit: ITEMS_PER_PAGE,
+        ...(debouncedSearchQuery ? { search: debouncedSearchQuery } : {}),
+      },
+      signal: controller.signal,
+    }).then(({ data }) => {
+      if (controller.signal.aborted) return;
+      if (
+        !data ||
+        !Array.isArray(data.items) ||
+        !Number.isInteger(data.total) ||
+        data.total < 0 ||
+        data.page !== currentPage ||
+        !Number.isInteger(data.total_pages)
+      ) {
+        throw new Error('Catalog API returned an invalid response');
+      }
 
-  const paginatedContent = filteredContent.slice(
-    (currentPage - 1) * ITEMS_PER_PAGE,
-    currentPage * ITEMS_PER_PAGE
-  );
+      setContent(data.items);
+      setTotalItems(data.total);
+      setLoading(false);
+
+      try {
+        const oldCacheKeys = [];
+        for (let index = 0; index < localStorage.length; index += 1) {
+          const key = localStorage.key(index);
+          if (key && key.startsWith(CACHE_PREFIX) && key !== cacheKey) {
+            oldCacheKeys.push(key);
+          }
+        }
+        oldCacheKeys.forEach((key) => localStorage.removeItem(key));
+        localStorage.setItem(cacheKey, JSON.stringify({
+          cachedAt: Date.now(),
+          items: data.items,
+          total: data.total,
+        }));
+      } catch (error) {
+        console.warn('Catalog response could not be cached:', error);
+      }
+    }).catch((error) => {
+      if (controller.signal.aborted) return;
+
+      console.error('Error fetching catalog:', error);
+      setErrorMessage('Could not refresh the catalog. Please try again.');
+      setLoading(false);
+      toast.error('Failed to load content');
+    });
+
+    return () => controller.abort();
+  }, [currentPage, debouncedSearchQuery, retryCount]);
+
+  const totalPages = Math.ceil(totalItems / ITEMS_PER_PAGE);
+
+  useEffect(() => {
+    if (loading) return;
+    if (totalPages === 0 && currentPage !== 1) {
+      setCurrentPage(1);
+    } else if (totalPages > 0 && currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, loading, totalPages]);
 
   // Helper to render pagination items
   const renderPaginationItems = (currentPage, totalPages, setPage, scrollRef) => {
@@ -207,10 +239,6 @@ const HomePage = () => {
       </div>
     </div>
   );
-
-  if (loading) {
-    return <NetflixSpinner fullScreen />;
-  }
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-black via-[#0a0a0a] to-black overflow-x-hidden flex flex-col">
@@ -296,29 +324,63 @@ const HomePage = () => {
                 data-testid="search-input"
                 type="text"
                 placeholder="Search..."
+                maxLength={100}
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setCurrentPage(1);
+                }}
                 className="pl-7 xs:pl-9 sm:pl-12 py-3 xs:py-4 sm:py-6 bg-[#1a1a1a] border-gray-700 text-white placeholder-gray-500 focus:border-[#e50914] text-xs xs:text-sm sm:text-base"
               />
             </div>
           </div>
 
           {/* Combined Content Section */}
-          <div className="space-y-4 sm:space-y-8" ref={contentRef}>
+          <div className="space-y-4 sm:space-y-8" ref={contentRef} aria-busy={loading}>
             <div className="px-1 xs:px-2 sm:px-0">
-              <h3 className="text-lg xs:text-xl sm:text-2xl font-semibold mb-3 sm:mb-6 break-words">
-                Browse All
-              </h3>
+              <div className="flex items-center justify-between gap-3 mb-3 sm:mb-6">
+                <h3 className="text-lg xs:text-xl sm:text-2xl font-semibold break-words">
+                  Browse All
+                </h3>
+              </div>
             </div>
             
-            {filteredContent.length === 0 ? (
+            {errorMessage && (
+              <div role="alert" className="flex flex-col sm:flex-row items-center justify-center gap-3 text-center py-4">
+                <p className="text-amber-400 text-xs xs:text-sm sm:text-base">{errorMessage}</p>
+                <Button
+                  onClick={() => setRetryCount((count) => count + 1)}
+                  variant="outline"
+                  className="border-gray-700 text-white hover:bg-white hover:text-black"
+                >
+                  Retry
+                </Button>
+              </div>
+            )}
+
+            {content.length === 0 && loading ? (
+              <div
+                data-testid="catalog-loading-skeleton"
+                className="grid grid-cols-2 xs:grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 xl:grid-cols-4 gap-5 xs:gap-3 sm:gap-5 px-1 xs:px-2 sm:px-0"
+              >
+                {Array.from({ length: ITEMS_PER_PAGE }, (_, index) => (
+                  <SkeletonCard key={index} />
+                ))}
+              </div>
+            ) : content.length === 0 ? (
               <div className="text-center py-8 sm:py-20">
-                <p className="text-gray-400 text-xs xs:text-sm sm:text-base md:text-lg">No content found</p>
+                <p className="text-gray-400 text-xs xs:text-sm sm:text-base md:text-lg">
+                  {errorMessage
+                    ? 'Catalog is unavailable right now.'
+                    : searchQuery
+                      ? 'No content found'
+                      : 'No content available'}
+                </p>
               </div>
             ) : (
               <div className="space-y-6 sm:space-y-8">
                 <div className="grid grid-cols-2 xs:grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 xl:grid-cols-4 gap-5 xs:gap-3 sm:gap-5 px-1 xs:px-2 sm:px-0">
-                  {paginatedContent.map((item) => {
+                  {content.map((item) => {
                     const isShow = item.contentType === 'show';
                     const title = isShow ? item.name : item.title;
                     const imageUrl = isShow ? item.poster_url : (item.poster_url || item.thumbnail_url);

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import * as XLSX from 'xlsx';
 import { useNavigate } from "react-router-dom";
 import { axiosInstance, API } from "../App";
@@ -45,6 +45,18 @@ const AdminDashboard = () => {
   const [seasons, setSeasons] = useState([]);
   const [episodes, setEpisodes] = useState([]);
   const [movies, setMovies] = useState([]);
+  const [listTotals, setListTotals] = useState({
+    shows: 0,
+    seasons: 0,
+    episodes: 0,
+    movies: 0,
+  });
+  const [relatedShows, setRelatedShows] = useState([]);
+  const [relatedSeasons, setRelatedSeasons] = useState([]);
+  const [referenceShows, setReferenceShows] = useState([]);
+  const [referenceSeasons, setReferenceSeasons] = useState([]);
+  const [dataLoading, setDataLoading] = useState(false);
+  const fetchSequence = useRef(0);
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
@@ -58,32 +70,25 @@ const AdminDashboard = () => {
   const [currentMoviePage, setCurrentMoviePage] = useState(1);
   const ITEMS_PER_PAGE = 9;
 
-  // 1. Shows Page Fix
   useEffect(() => {
-    const totalPages = Math.ceil(shows.length / ITEMS_PER_PAGE) || 1;
+    const totalPages = Math.max(1, Math.ceil(listTotals.shows / ITEMS_PER_PAGE));
     if (currentShowPage > totalPages) setCurrentShowPage(totalPages);
-  }, [shows.length, currentShowPage]);
+  }, [listTotals.shows, currentShowPage]);
 
-  // 2. Seasons Page Fix (Filtered shows ke hisaab se)
   useEffect(() => {
-    const showsWithSeasons = shows.filter(show => getSeasonsByShow(show.id).length > 0);
-    const totalPages = Math.ceil(showsWithSeasons.length / ITEMS_PER_PAGE) || 1;
+    const totalPages = Math.max(1, Math.ceil(listTotals.seasons / ITEMS_PER_PAGE));
     if (currentSeasonPage > totalPages) setCurrentSeasonPage(totalPages);
-  }, [shows, seasons, currentSeasonPage]);
+  }, [listTotals.seasons, currentSeasonPage]);
 
-  // 3. Episodes Page Fix
   useEffect(() => {
-    const totalPages = Math.ceil(episodes.length / ITEMS_PER_PAGE) || 1;
+    const totalPages = Math.max(1, Math.ceil(listTotals.episodes / ITEMS_PER_PAGE));
     if (currentEpisodePage > totalPages) setCurrentEpisodePage(totalPages);
-  }, [episodes.length, currentEpisodePage]);
+  }, [listTotals.episodes, currentEpisodePage]);
 
-  // 4. Movies Page Fix
   useEffect(() => {
-    const totalPages = Math.ceil(movies.length / ITEMS_PER_PAGE) || 1;
+    const totalPages = Math.max(1, Math.ceil(listTotals.movies / ITEMS_PER_PAGE));
     if (currentMoviePage > totalPages) setCurrentMoviePage(totalPages);
-  }, [movies.length, currentMoviePage]);
-
-  // --- END BUG FIXES ---
+  }, [listTotals.movies, currentMoviePage]);
 
   // Modals
   const [showDialog, setShowDialog] = useState(false);
@@ -113,6 +118,7 @@ const AdminDashboard = () => {
   const [adminSearchQuery, setAdminSearchQuery] = useState("");
   const [adminSearchFilters, setAdminSearchFilters] = useState(["shows", "seasons", "episodes", "movies"]);
   const [activeTab, setActiveTab] = useState("shows");
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
 
   // Forms
   const [showForm, setShowForm] = useState({
@@ -149,36 +155,26 @@ const AdminDashboard = () => {
     poster_url: "",
   });
 
-  // Global Search Filtering Logic
-  const getFilteredResults = () => {
-    if (!adminSearchQuery.trim()) return { filteredShows: [], filteredSeasons: [], filteredEpisodes: [], filteredMovies: [] };
-
-    const query = adminSearchQuery.toLowerCase();
-    
-    // Helper to find show by name
-    const matchesShowName = (showId) => {
-      const show = shows.find(s => s.id === showId);
-      return show && show.name.toLowerCase().includes(query);
-    };
-
-    return {
-      filteredShows: adminSearchFilters.includes("shows") 
-        ? shows.filter(s => s.name.toLowerCase().includes(query)) 
-        : [],
-      filteredSeasons: adminSearchFilters.includes("seasons")
-        ? seasons.filter(s => matchesShowName(s.show_id))
-        : [],
-      filteredEpisodes: adminSearchFilters.includes("episodes")
-        ? episodes.filter(e => matchesShowName(e.show_id) || e.title.toLowerCase().includes(query))
-        : [],
-      filteredMovies: adminSearchFilters.includes("movies")
-        ? movies.filter(m => (m.show_id && matchesShowName(m.show_id)) || m.title.toLowerCase().includes(query))
-        : []
-    };
-  };
-
-  const { filteredShows, filteredSeasons, filteredEpisodes, filteredMovies } = getFilteredResults();
-  const hasSearchResults = filteredShows.length > 0 || filteredSeasons.length > 0 || filteredEpisodes.length > 0 || filteredMovies.length > 0;
+  const filteredShows = activeTab === "search" ? shows : [];
+  const filteredSeasons = activeTab === "search" ? seasons : [];
+  const filteredEpisodes = activeTab === "search" ? episodes : [];
+  const filteredMovies = activeTab === "search" ? movies : [];
+  const totalSearchCount =
+    listTotals.shows + listTotals.seasons + listTotals.episodes + listTotals.movies;
+  const hasSearchResults = totalSearchCount > 0;
+  const searchPending =
+    activeTab === "search" &&
+    (dataLoading || adminSearchQuery.trim() !== debouncedSearchQuery);
+  const displayShows = Array.from(
+    new Map([...shows, ...relatedShows].map((show) => [show.id, show])).values()
+  );
+  const displaySeasons = Array.from(
+    new Map([...seasons, ...relatedSeasons].map((season) => [season.id, season])).values()
+  );
+  const totalShowPages = Math.max(1, Math.ceil(listTotals.shows / ITEMS_PER_PAGE));
+  const totalSeasonPages = Math.max(1, Math.ceil(listTotals.seasons / ITEMS_PER_PAGE));
+  const totalEpisodePages = Math.max(1, Math.ceil(listTotals.episodes / ITEMS_PER_PAGE));
+  const totalMoviePages = Math.max(1, Math.ceil(listTotals.movies / ITEMS_PER_PAGE));
 
   const toggleSearchFilter = (filter) => {
     setAdminSearchFilters(prev => 
@@ -186,18 +182,21 @@ const AdminDashboard = () => {
     );
   };
 
-  // Helper to get total search count
-  const totalSearchCount = filteredShows.length + filteredSeasons.length + filteredEpisodes.length + filteredMovies.length;
-
   useEffect(() => {
     checkAuth();
   }, []);
 
   useEffect(() => {
-    if (isAuthenticated) {
-      fetchAllData();
-    }
-  }, [isAuthenticated]);
+    const timeout = setTimeout(() => setDebouncedSearchQuery(adminSearchQuery.trim()), 300);
+    return () => clearTimeout(timeout);
+  }, [adminSearchQuery]);
+
+  useEffect(() => {
+    setCurrentShowPage(1);
+    setCurrentSeasonPage(1);
+    setCurrentEpisodePage(1);
+    setCurrentMoviePage(1);
+  }, [debouncedSearchQuery, adminSearchFilters]);
 
   const checkAuth = async () => {
     const token = localStorage.getItem("adminToken");
@@ -233,22 +232,128 @@ const AdminDashboard = () => {
     setMobileMenuOpen(false);
   };
 
-  const fetchAllData = async () => {
-    try {
-      const [showsRes, seasonsRes, episodesRes, moviesRes] = await Promise.all([
-        axios.get(`${API}/shows`),
-        axios.get(`${API}/seasons`),
-        axios.get(`${API}/episodes`),
-        axios.get(`${API}/movies`),
-      ]);
-      setShows(showsRes.data);
-      setSeasons(seasonsRes.data.sort((a,b)=>a.season_number-b.season_number));
-      setEpisodes(episodesRes.data);
-      setMovies(moviesRes.data);
-    } catch (error) {
-      toast.error("Failed to load data");
+  const fetchAllData = useCallback(async () => {
+    const requestId = ++fetchSequence.current;
+    const pageByType = {
+      shows: currentShowPage,
+      seasons: currentSeasonPage,
+      episodes: currentEpisodePage,
+      movies: currentMoviePage,
+    };
+    const types = activeTab === "search"
+      ? adminSearchFilters
+      : [activeTab];
+    if (activeTab === "search" && !debouncedSearchQuery) {
+      setShows([]);
+      setSeasons([]);
+      setEpisodes([]);
+      setMovies([]);
+      setListTotals({ shows: 0, seasons: 0, episodes: 0, movies: 0 });
+      setRelatedShows([]);
+      setRelatedSeasons([]);
+      setDataLoading(false);
+      return;
     }
+
+    setDataLoading(true);
+    try {
+      const responses = await Promise.all(types.map(async (type) => {
+        const params = {
+          page: pageByType[type],
+          limit: ITEMS_PER_PAGE,
+        };
+        if (activeTab === "search") params.search = debouncedSearchQuery;
+        const response = await axios.get(`${API}/${type}`, { params });
+        return [type, response.data];
+      }));
+      if (requestId !== fetchSequence.current) return;
+
+      const responseByType = Object.fromEntries(responses);
+      for (const [type, result] of responses) {
+        const items = type === "seasons"
+          ? result.items.sort((a, b) => a.season_number - b.season_number)
+          : result.items;
+        if (type === "shows") setShows(items);
+        if (type === "seasons") setSeasons(items);
+        if (type === "episodes") setEpisodes(items);
+        if (type === "movies") setMovies(items);
+      }
+      if (activeTab === "search") {
+        for (const type of ["shows", "seasons", "episodes", "movies"]) {
+          if (!responseByType[type]) {
+            if (type === "shows") setShows([]);
+            if (type === "seasons") setSeasons([]);
+            if (type === "episodes") setEpisodes([]);
+            if (type === "movies") setMovies([]);
+          }
+        }
+      }
+      setListTotals((previous) => {
+        const next = { ...previous };
+        for (const [type, result] of responses) next[type] = result.total;
+        if (activeTab === "search") {
+          for (const type of ["shows", "seasons", "episodes", "movies"]) {
+            if (!responseByType[type]) next[type] = 0;
+          }
+        }
+        return next;
+      });
+
+      const results = responses.flatMap(([, result]) => result.items);
+      const showIds = [...new Set([
+        ...results.filter((item) => item.name).map((item) => item.id),
+        ...results.map((item) => item.show_id).filter(Boolean),
+      ])];
+      const seasonIds = [...new Set(results.map((item) => item.season_id).filter(Boolean))];
+      const makeIdsUrl = (ids) => {
+        const params = new URLSearchParams();
+        ids.forEach((id) => params.append("ids", id));
+        return params.toString();
+      };
+      const [relatedShowResponse, relatedSeasonResponse] = await Promise.all([
+        showIds.length
+          ? axios.get(`${API}/shows?${makeIdsUrl(showIds)}`)
+          : Promise.resolve({ data: [] }),
+        seasonIds.length
+          ? axios.get(`${API}/seasons?${makeIdsUrl(seasonIds)}`)
+          : Promise.resolve({ data: [] }),
+      ]);
+      if (requestId !== fetchSequence.current) return;
+      setRelatedShows(relatedShowResponse.data);
+      setRelatedSeasons(relatedSeasonResponse.data);
+    } catch (error) {
+      if (requestId !== fetchSequence.current) return;
+      toast.error("Failed to load data");
+    } finally {
+      if (requestId === fetchSequence.current) setDataLoading(false);
+    }
+  }, [
+    activeTab,
+    adminSearchFilters,
+    currentEpisodePage,
+    currentMoviePage,
+    currentSeasonPage,
+    currentShowPage,
+    debouncedSearchQuery,
+  ]);
+
+  const seasonAlreadyExists = async (showId, seasonNumber, excludeId) => {
+    const response = await axios.get(`${API}/seasons`, {
+      params: { show_id: showId, season_number: seasonNumber },
+    });
+    return response.data.some((season) => season.id !== excludeId);
   };
+
+  const episodeAlreadyExists = async (seasonId, episodeNumber, excludeId) => {
+    const response = await axios.get(`${API}/episodes`, {
+      params: { season_id: seasonId, episode_number: episodeNumber },
+    });
+    return response.data.some((episode) => episode.id !== excludeId);
+  };
+
+  useEffect(() => {
+    if (isAuthenticated) fetchAllData();
+  }, [isAuthenticated, fetchAllData]);
 
   // Show Operations
   const handleCreateShow = async (e) => {
@@ -266,6 +371,7 @@ const AdminDashboard = () => {
       setTimeout(() => setBulkReport(p => p === report ? null : p), 60000);
       setShowDialog(false);
       setShowForm({ name: "", description: "", poster_url: "" });
+      setReferenceShows([]);
       fetchAllData();
     } catch (error) {
       const msg = error.response?.data?.detail || "Server error";
@@ -307,6 +413,7 @@ const AdminDashboard = () => {
       setShowDialog(false);
       setShowForm({ name: "", description: "", poster_url: "" });
       setEditingShow(null);
+      setReferenceShows([]);
       fetchAllData();
     } catch (error) {
       toast.error("Failed to update show");
@@ -323,6 +430,8 @@ const AdminDashboard = () => {
     try {
       await axiosInstance.delete(`/shows/${showId}`);
       toast.success("Show deleted successfully");
+      setReferenceShows([]);
+      setReferenceSeasons([]);
       fetchAllData();
     } catch (error) {
       toast.error("Failed to delete show");
@@ -345,9 +454,13 @@ const AdminDashboard = () => {
       return;
     }
 
-    const duplicateSeason = seasons.find(
-      (s) => s.show_id === seasonForm.show_id && s.season_number === seasonNumber
-    );
+    let duplicateSeason;
+    try {
+      duplicateSeason = await seasonAlreadyExists(seasonForm.show_id, seasonNumber);
+    } catch (error) {
+      toast.error("Could not verify whether this season already exists");
+      return;
+    }
     if (duplicateSeason) {
       toast.error(`Season ${seasonNumber} already exists for this show`);
       const report = {
@@ -422,12 +535,17 @@ const AdminDashboard = () => {
       return;
     }
 
-    const duplicateSeason = seasons.find(
-      (s) =>
-        s.show_id === seasonForm.show_id &&
-        s.season_number === seasonNumber &&
-        s.id !== editingSeason.id
-    );
+    let duplicateSeason;
+    try {
+      duplicateSeason = await seasonAlreadyExists(
+        seasonForm.show_id,
+        seasonNumber,
+        editingSeason.id
+      );
+    } catch (error) {
+      toast.error("Could not verify whether this season already exists");
+      return;
+    }
     if (duplicateSeason) {
       toast.error(`Season ${seasonNumber} already exists for this show`);
       return;
@@ -495,11 +613,16 @@ const AdminDashboard = () => {
       return;
     }
 
-    const duplicateEpisode = episodes.find(
-      (e) =>
-        e.season_id === episodeForm.season_id &&
-        e.episode_number === episodeNumber
-    );
+    let duplicateEpisode;
+    try {
+      duplicateEpisode = await episodeAlreadyExists(
+        episodeForm.season_id,
+        episodeNumber
+      );
+    } catch (error) {
+      toast.error("Could not verify whether this episode already exists");
+      return;
+    }
     if (duplicateEpisode) {
       toast.error(`Episode ${episodeNumber} already exists for this season`);
       const report = {
@@ -616,12 +739,17 @@ const AdminDashboard = () => {
       return;
     }
 
-    const duplicateEpisode = episodes.find(
-      (e) =>
-        e.season_id === episodeForm.season_id &&
-        e.episode_number === episodeNumber &&
-        e.id !== editingEpisode.id
-    );
+    let duplicateEpisode;
+    try {
+      duplicateEpisode = await episodeAlreadyExists(
+        episodeForm.season_id,
+        episodeNumber,
+        editingEpisode.id
+      );
+    } catch (error) {
+      toast.error("Could not verify whether this episode already exists");
+      return;
+    }
     if (duplicateEpisode) {
       toast.error(`Episode ${episodeNumber} already exists for this season`);
       return;
@@ -678,6 +806,7 @@ const AdminDashboard = () => {
     try {
       const movieData = {
         ...movieForm,
+        show_id: movieForm.show_id?.trim() || null,
         duration: movieForm.duration ? Number(movieForm.duration) : null,
       };
       await axiosInstance.post("/movies", movieData);
@@ -750,6 +879,7 @@ const AdminDashboard = () => {
     try {
       const movieData = {
         ...movieForm,
+        show_id: movieForm.show_id?.trim() || null,
         duration: movieForm.duration ? Number(movieForm.duration) : null,
       };
       await axiosInstance.put(`/movies/${editingMovie.id}`, movieData);
@@ -931,7 +1061,7 @@ const AdminDashboard = () => {
                 continue;
               }
 
-              const duplicate = seasons.find(s => s.show_id === bulkForm.show_id && s.season_number === seasonNumber);
+              const duplicate = await seasonAlreadyExists(bulkForm.show_id, seasonNumber);
               if (duplicate) {
                 reportItems.push({ row: rowNum, name: `Season ${seasonNumber}`, status: "Duplicate", message: "Already exists for this show" });
                 dCount++;
@@ -962,7 +1092,10 @@ const AdminDashboard = () => {
                 continue;
               }
 
-              const duplicate = episodes.find(e => e.season_id === bulkForm.season_id && e.episode_number === epNumber);
+              const duplicate = await episodeAlreadyExists(
+                bulkForm.season_id,
+                epNumber
+              );
               if (duplicate) {
                 reportItems.push({ row: rowNum, name: title, status: "Duplicate", message: "Already exists in this season" });
                 dCount++;
@@ -997,7 +1130,9 @@ const AdminDashboard = () => {
               }
 
               await axiosInstance.post("/movies", {
-                show_id: bulkForm.show_id === "none" ? "" : bulkForm.show_id,
+                show_id: bulkForm.show_id === "none"
+                  ? null
+                  : (bulkForm.show_id?.trim() || null),
                 title: title,
                 description: getCellValue(item, ['description', 'summary', 'desc']),
                 video_url: videoUrl,
@@ -1064,6 +1199,62 @@ const AdminDashboard = () => {
     return seasons.filter((s) => s.show_id === showId);
   };
 
+  const loadReferenceShows = async () => {
+    if (referenceShows.length) return referenceShows;
+    try {
+      const response = await axios.get(`${API}/shows`);
+      setReferenceShows(response.data);
+      return response.data;
+    } catch (error) {
+      toast.error("Failed to load shows for the form");
+      return [];
+    }
+  };
+
+  const referenceSeasonSequence = useRef(0);
+  const loadReferenceSeasons = async (showId) => {
+    const requestId = ++referenceSeasonSequence.current;
+    if (!showId) {
+      setReferenceSeasons([]);
+      return [];
+    }
+    try {
+      const response = await axios.get(`${API}/seasons`, { params: { show_id: showId } });
+      if (requestId === referenceSeasonSequence.current) {
+        setReferenceSeasons(response.data);
+      }
+      return response.data;
+    } catch (error) {
+      toast.error("Failed to load seasons for the form");
+      return [];
+    }
+  };
+
+  useEffect(() => {
+    const needsShows = seasonDialog || episodeDialog || movieDialog ||
+      (bulkDialog && bulkType !== "shows");
+    if (needsShows) loadReferenceShows();
+  }, [seasonDialog, episodeDialog, movieDialog, bulkDialog, bulkType]);
+
+  useEffect(() => {
+    const showId = seasonDialog
+      ? seasonForm.show_id
+      : episodeDialog
+        ? episodeForm.show_id
+        : bulkDialog && (bulkType === "episodes" || bulkType === "seasons")
+          ? bulkForm.show_id
+          : "";
+    loadReferenceSeasons(showId);
+  }, [
+    seasonDialog,
+    seasonForm.show_id,
+    episodeDialog,
+    episodeForm.show_id,
+    bulkDialog,
+    bulkType,
+    bulkForm.show_id,
+  ]);
+
   // Helper function to truncate text
   const truncateText = (text, maxLength = 50) => {
     if (!text) return "";
@@ -1127,6 +1318,29 @@ const AdminDashboard = () => {
     }
     
     return items;
+  };
+
+  const renderCategoryPagination = (currentPage, totalPages, setPage) => {
+    if (totalPages <= 1) return null;
+    return (
+      <Pagination>
+        <PaginationContent className="flex-wrap justify-center">
+          <PaginationItem>
+            <PaginationPrevious
+              onClick={() => setPage((page) => Math.max(1, page - 1))}
+              className={currentPage === 1 || dataLoading ? "pointer-events-none opacity-50" : "cursor-pointer"}
+            />
+          </PaginationItem>
+          {renderPaginationItems(currentPage, totalPages, setPage)}
+          <PaginationItem>
+            <PaginationNext
+              onClick={() => setPage((page) => Math.min(totalPages, page + 1))}
+              className={currentPage === totalPages || dataLoading ? "pointer-events-none opacity-50" : "cursor-pointer"}
+            />
+          </PaginationItem>
+        </PaginationContent>
+      </Pagination>
+    );
   };
 
   // Login Screen
@@ -1459,7 +1673,7 @@ const AdminDashboard = () => {
                     </div>
                   </SelectTrigger>
                   <SelectContent>
-                    {shows.map((show) => (
+                    {referenceShows.map((show) => (
                       <SelectItem key={show.id} value={show.id} className="truncate" title={show.name}>
                         {truncateText(show.name, 40)}
                       </SelectItem>
@@ -1555,7 +1769,7 @@ const AdminDashboard = () => {
                     </div>
                   </SelectTrigger>
                   <SelectContent>
-                    {shows.map((show) => (
+                    {referenceShows.map((show) => (
                       <SelectItem key={show.id} value={show.id} className="truncate" title={show.name}>
                         {truncateText(show.name, 40)}
                       </SelectItem>
@@ -1579,7 +1793,7 @@ const AdminDashboard = () => {
                     </div>
                   </SelectTrigger>
                   <SelectContent>
-                    {getSeasonsByShow(episodeForm.show_id).map(
+                    {referenceSeasons.filter((season) => season.show_id === episodeForm.show_id).map(
                       (season) => (
                         <SelectItem key={season.id} value={season.id} className="truncate" title={`Season ${season.season_number}${season.name ? ` - ${season.name}` : ''}`}>
                           Season {season.season_number}
@@ -1746,7 +1960,7 @@ const AdminDashboard = () => {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">Standalone Movie</SelectItem>
-                    {shows.map((show) => (
+                    {referenceShows.map((show) => (
                       <SelectItem key={show.id} value={show.id} className="truncate" title={show.name}>
                         {truncateText(show.name, 40)}
                       </SelectItem>
@@ -1891,7 +2105,7 @@ const AdminDashboard = () => {
                       </div>
                     </SelectTrigger>
                     <SelectContent>
-                      {shows.map((show) => (
+                      {referenceShows.map((show) => (
                         <SelectItem key={show.id} value={show.id} className="truncate" title={show.name}>
                           {truncateText(show.name, 40)}
                         </SelectItem>
@@ -1916,7 +2130,7 @@ const AdminDashboard = () => {
                         </div>
                       </SelectTrigger>
                       <SelectContent>
-                        {shows.map((show) => (
+                        {referenceShows.map((show) => (
                           <SelectItem key={show.id} value={show.id} className="truncate" title={show.name}>
                             {truncateText(show.name, 40)}
                           </SelectItem>
@@ -1938,7 +2152,7 @@ const AdminDashboard = () => {
                         </div>
                       </SelectTrigger>
                       <SelectContent>
-                        {getSeasonsByShow(bulkForm.show_id).map((season) => (
+                        {referenceSeasons.filter((season) => season.show_id === bulkForm.show_id).map((season) => (
                           <SelectItem key={season.id} value={season.id} className="truncate" title={`Season ${season.season_number}${season.name ? ` - ${season.name}` : ''}`}>
                             Season {season.season_number} {season.name && `- ${truncateText(season.name, 30)}`}
                           </SelectItem>
@@ -1963,7 +2177,7 @@ const AdminDashboard = () => {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="none">Standalone Movie</SelectItem>
-                      {shows.map((show) => (
+                      {referenceShows.map((show) => (
                         <SelectItem key={show.id} value={show.id} className="truncate" title={show.name}>
                           {truncateText(show.name, 40)}
                         </SelectItem>
@@ -2236,7 +2450,7 @@ const AdminDashboard = () => {
               <div className="relative flex-1 group">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-500 group-focus-within:text-[#e50914] transition-colors" />
                 <Input
-                  placeholder="Search across all categories by show name..."
+                  placeholder="Search shows, seasons, episodes, and movies..."
                   className="pl-10 bg-black border-gray-700 focus:border-[#e50914] h-10 text-sm sm:text-base placeholder:text-gray-600"
                   value={adminSearchQuery}
                   onChange={(e) => {
@@ -2347,16 +2561,20 @@ const AdminDashboard = () => {
             {!hasSearchResults ? (
               <div className="flex flex-col items-center justify-center py-12 sm:py-20 bg-[#1a1a1a] rounded-lg border border-dashed border-gray-800">
                 <Search className="h-10 w-10 text-gray-700 mb-4" />
-                <h3 className="text-lg sm:text-xl font-bold text-gray-400">No matches found</h3>
-                <p className="text-gray-600 mt-2 text-sm sm:text-base">Try a different show name or adjust your filters.</p>
+                <h3 className="text-lg sm:text-xl font-bold text-gray-400">
+                  {searchPending ? "Searching..." : "No matches found"}
+                </h3>
+                {!searchPending && (
+                  <p className="text-gray-600 mt-2 text-sm sm:text-base">Try a different name or adjust your filters.</p>
+                )}
               </div>
             ) : (
               <div className="space-y-10">
                 {/* Shows Results */}
-                {filteredShows.length > 0 && (
+                {listTotals.shows > 0 && (
                   <div className="space-y-4">
                     <div className="flex items-center justify-between border-b border-gray-800 pb-2">
-                       <h2 className="text-lg sm:text-xl font-bold text-[#e50914]">Matched Shows ({filteredShows.length})</h2>
+                       <h2 className="text-lg sm:text-xl font-bold text-[#e50914]">Matched Shows ({listTotals.shows})</h2>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
                       {filteredShows.map((show) => {
@@ -2384,15 +2602,16 @@ const AdminDashboard = () => {
                         );
                       })}
                     </div>
+                    {renderCategoryPagination(currentShowPage, totalShowPages, setCurrentShowPage)}
                   </div>
                 )}
 
                 {/* Seasons Results */}
-                {filteredSeasons.length > 0 && (
+                {listTotals.seasons > 0 && (
                   <div className="space-y-4">
                     <div className="flex items-center justify-between border-b border-gray-800 pb-2">
                        <div className="flex items-center gap-3">
-                          <h2 className="text-lg sm:text-xl font-bold text-[#e50914]">Matched Seasons ({filteredSeasons.length})</h2>
+                          <h2 className="text-lg sm:text-xl font-bold text-[#e50914]">Matched Seasons ({listTotals.seasons})</h2>
                           {selectedSeasons.filter(id => filteredSeasons.some(fs => fs.id === id)).length > 0 && (
                             <Button
                               onClick={() => handleBulkDelete("seasons")}
@@ -2408,7 +2627,7 @@ const AdminDashboard = () => {
                        </div>
                     </div>
                     <div className="space-y-4">
-                      {shows
+                      {displayShows
                         .filter(show => filteredSeasons.some(s => s.show_id === show.id))
                         .map((show) => {
                           const showSeasons = filteredSeasons.filter(s => s.show_id === show.id);
@@ -2448,15 +2667,16 @@ const AdminDashboard = () => {
                           );
                         })}
                     </div>
+                    {renderCategoryPagination(currentSeasonPage, totalSeasonPages, setCurrentSeasonPage)}
                   </div>
                 )}
 
                 {/* Episodes Results */}
-                {filteredEpisodes.length > 0 && (
+                {listTotals.episodes > 0 && (
                   <div className="space-y-4">
                     <div className="flex items-center justify-between border-b border-gray-800 pb-2">
                        <div className="flex items-center gap-3">
-                          <h2 className="text-lg sm:text-xl font-bold text-[#e50914]">Matched Episodes ({filteredEpisodes.length})</h2>
+                          <h2 className="text-lg sm:text-xl font-bold text-[#e50914]">Matched Episodes ({listTotals.episodes})</h2>
                           {selectedEpisodes.filter(id => filteredEpisodes.some(fe => fe.id === id)).length > 0 && (
                             <Button
                               onClick={() => handleBulkDelete("episodes")}
@@ -2472,10 +2692,10 @@ const AdminDashboard = () => {
                        </div>
                     </div>
                     <div className="grid grid-cols-1 gap-6">
-                      {shows
+                      {displayShows
                         .filter(show => filteredEpisodes.some(e => e.show_id === show.id))
                         .map(show => {
-                          const showMatchedSeasons = seasons.filter(s => 
+                          const showMatchedSeasons = displaySeasons.filter(s =>
                             s.show_id === show.id && 
                             filteredEpisodes.some(e => e.season_id === s.id)
                           );
@@ -2567,15 +2787,16 @@ const AdminDashboard = () => {
                           });
                         })}
                     </div>
+                    {renderCategoryPagination(currentEpisodePage, totalEpisodePages, setCurrentEpisodePage)}
                   </div>
                 )}
 
                 {/* Movies Results */}
-                {filteredMovies.length > 0 && (
+                {listTotals.movies > 0 && (
                   <div className="space-y-4">
                     <div className="flex items-center justify-between border-b border-gray-800 pb-2">
                        <div className="flex items-center gap-3">
-                          <h2 className="text-lg sm:text-xl font-bold text-[#e50914]">Matched Movies ({filteredMovies.length})</h2>
+                          <h2 className="text-lg sm:text-xl font-bold text-[#e50914]">Matched Movies ({listTotals.movies})</h2>
                           {selectedMovies.filter(id => filteredMovies.some(fm => fm.id === id)).length > 0 && (
                             <Button
                               onClick={() => handleBulkDelete("movies")}
@@ -2627,6 +2848,7 @@ const AdminDashboard = () => {
                         );
                       })}
                     </div>
+                    {renderCategoryPagination(currentMoviePage, totalMoviePages, setCurrentMoviePage)}
                   </div>
                 )}
               </div>
@@ -2674,9 +2896,7 @@ const AdminDashboard = () => {
             {/* Responsive Show Cards Grid */}
             <div className="space-y-6">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-                {shows
-                  .slice((currentShowPage - 1) * ITEMS_PER_PAGE, currentShowPage * ITEMS_PER_PAGE)
-                  .map((show) => {
+                {shows.map((show) => {
                     const hasPoster =
                       show.poster_url && show.poster_url.trim() !== "";
                     return (
@@ -2747,7 +2967,7 @@ const AdminDashboard = () => {
                   })}
               </div>
 
-              {Math.ceil(shows.length / ITEMS_PER_PAGE) > 1 && (
+              {totalShowPages > 1 && (
                 <Pagination>
                   <PaginationContent className="flex-wrap justify-center">
                     <PaginationItem>
@@ -2760,15 +2980,15 @@ const AdminDashboard = () => {
                         className={currentShowPage === 1 || loading || bulkLoading ? "pointer-events-none opacity-50" : "cursor-pointer hover:bg-[#e50914] transition-colors"}
                       />
                     </PaginationItem>
-                    {renderPaginationItems(currentShowPage, Math.ceil(shows.length / ITEMS_PER_PAGE), setCurrentShowPage)}
+                    {renderPaginationItems(currentShowPage, totalShowPages, setCurrentShowPage)}
                     <PaginationItem>
                       <PaginationNext
                         onClick={() => {
                           if (loading || bulkLoading) return;
-                          setCurrentShowPage(prev => Math.min(Math.ceil(shows.length / ITEMS_PER_PAGE), prev + 1));
+                          setCurrentShowPage(prev => Math.min(totalShowPages, prev + 1));
                           window.scrollTo({ top: 0, behavior: 'smooth' });
                         }}
-                        className={currentShowPage === Math.ceil(shows.length / ITEMS_PER_PAGE) || loading || bulkLoading ? "pointer-events-none opacity-50" : "cursor-pointer hover:bg-[#e50914] transition-colors"}
+                        className={currentShowPage === totalShowPages || loading || bulkLoading ? "pointer-events-none opacity-50" : "cursor-pointer hover:bg-[#e50914] transition-colors"}
                       />
                     </PaginationItem>
                   </PaginationContent>
@@ -2786,8 +3006,7 @@ const AdminDashboard = () => {
           {/* Seasons Tab */}
           <TabsContent value="seasons" className="mt-4 sm:mt-6">
             {(() => {
-              const showsWithSeasons = shows.filter((show) => getSeasonsByShow(show.id).length > 0);
-              const totalSeasonPages = Math.ceil(showsWithSeasons.length / ITEMS_PER_PAGE);
+              const showsWithSeasons = displayShows.filter((show) => getSeasonsByShow(show.id).length > 0);
 
               return (
                 <>
@@ -2846,9 +3065,7 @@ const AdminDashboard = () => {
                           <p className="text-gray-400">No seasons found. Click "Add Season" to create one.</p>
                         </div>
                       ) : (
-                        showsWithSeasons
-                          .slice((currentSeasonPage - 1) * ITEMS_PER_PAGE, currentSeasonPage * ITEMS_PER_PAGE)
-                          .map((show) => {
+                        showsWithSeasons.map((show) => {
                             const showSeasons = getSeasonsByShow(show.id);
                             return (
                               <div
@@ -2983,7 +3200,7 @@ const AdminDashboard = () => {
                     size="sm"
                     onClick={() => {
                       if (loading || bulkLoading) return;
-                      const pageItems = episodes.slice((currentEpisodePage - 1) * ITEMS_PER_PAGE, currentEpisodePage * ITEMS_PER_PAGE).map(e => e.id);
+                      const pageItems = episodes.map(e => e.id);
                       const allSelected = pageItems.every(id => selectedEpisodes.includes(id));
                       if (allSelected) {
                         setSelectedEpisodes(selectedEpisodes.filter(id => !pageItems.includes(id)));
@@ -2994,7 +3211,7 @@ const AdminDashboard = () => {
                     className="text-xs text-gray-400 hover:text-black text-[13px]"
                     disabled={loading || bulkLoading}
                   >
-                    {episodes.slice((currentEpisodePage - 1) * ITEMS_PER_PAGE, currentEpisodePage * ITEMS_PER_PAGE).length > 0 && episodes.slice((currentEpisodePage - 1) * ITEMS_PER_PAGE, currentEpisodePage * ITEMS_PER_PAGE).every(e => selectedEpisodes.includes(e.id)) ? "Deselect Page" : "Select Page"}
+                    {episodes.length > 0 && episodes.every(e => selectedEpisodes.includes(e.id)) ? "Deselect Page" : "Select Page"}
                   </Button>
                 )}
               </div>
@@ -3020,11 +3237,9 @@ const AdminDashboard = () => {
             {/* Episode mapping */}
             <div className="space-y-6">
               <div className="space-y-3 sm:space-y-4">
-                {episodes
-                  .slice((currentEpisodePage - 1) * ITEMS_PER_PAGE, currentEpisodePage * ITEMS_PER_PAGE)
-                  .map((episode) => {
-                    const show = shows.find((s) => s.id === episode.show_id);
-                    const season = seasons.find((s) => s.id === episode.season_id);
+                {episodes.map((episode) => {
+                    const show = displayShows.find((s) => s.id === episode.show_id);
+                    const season = displaySeasons.find((s) => s.id === episode.season_id);
                     return (
                       <div
                         key={episode.id}
@@ -3096,7 +3311,7 @@ const AdminDashboard = () => {
                 )}
               </div>
 
-              {Math.ceil(episodes.length / ITEMS_PER_PAGE) > 1 && (
+              {totalEpisodePages > 1 && (
                 <Pagination>
                   <PaginationContent className="flex-wrap justify-center">
                     <PaginationItem>
@@ -3109,15 +3324,15 @@ const AdminDashboard = () => {
                         className={currentEpisodePage === 1 || loading || bulkLoading ? "pointer-events-none opacity-50" : "cursor-pointer hover:bg-[#e50914] transition-colors"}
                       />
                     </PaginationItem>
-                    {renderPaginationItems(currentEpisodePage, Math.ceil(episodes.length / ITEMS_PER_PAGE), setCurrentEpisodePage)}
+                    {renderPaginationItems(currentEpisodePage, totalEpisodePages, setCurrentEpisodePage)}
                     <PaginationItem>
                       <PaginationNext
                         onClick={() => {
                           if (loading || bulkLoading) return;
-                          setCurrentEpisodePage(prev => Math.min(Math.ceil(episodes.length / ITEMS_PER_PAGE), prev + 1));
+                          setCurrentEpisodePage(prev => Math.min(totalEpisodePages, prev + 1));
                           window.scrollTo({ top: 0, behavior: 'smooth' });
                         }}
-                        className={currentEpisodePage === Math.ceil(episodes.length / ITEMS_PER_PAGE) || loading || bulkLoading ? "pointer-events-none opacity-50" : "cursor-pointer hover:bg-[#e50914] transition-colors"}
+                        className={currentEpisodePage === totalEpisodePages || loading || bulkLoading ? "pointer-events-none opacity-50" : "cursor-pointer hover:bg-[#e50914] transition-colors"}
                       />
                     </PaginationItem>
                   </PaginationContent>
@@ -3161,7 +3376,7 @@ const AdminDashboard = () => {
                     size="sm"
                     onClick={() => {
                       if (loading || bulkLoading) return;
-                      const pageItems = movies.slice((currentMoviePage - 1) * ITEMS_PER_PAGE, currentMoviePage * ITEMS_PER_PAGE).map(m => m.id);
+                      const pageItems = movies.map(m => m.id);
                       const allSelected = pageItems.every(id => selectedMovies.includes(id));
                       if (allSelected) {
                         setSelectedMovies(selectedMovies.filter(id => !pageItems.includes(id)));
@@ -3172,7 +3387,7 @@ const AdminDashboard = () => {
                     className="text-xs text-gray-400 hover:text-black text-[13px]"
                     disabled={loading || bulkLoading}
                   >
-                    {movies.slice((currentMoviePage - 1) * ITEMS_PER_PAGE, currentMoviePage * ITEMS_PER_PAGE).length > 0 && movies.slice((currentMoviePage - 1) * ITEMS_PER_PAGE, currentMoviePage * ITEMS_PER_PAGE).every(m => selectedMovies.includes(m.id)) ? "Deselect Page" : "Select Page"}
+                    {movies.length > 0 && movies.every(m => selectedMovies.includes(m.id)) ? "Deselect Page" : "Select Page"}
                   </Button>
                 )}
               </div>
@@ -3198,10 +3413,8 @@ const AdminDashboard = () => {
 
             <div className="space-y-6">
               <div className="space-y-3 sm:space-y-4">
-                {movies
-                  .slice((currentMoviePage - 1) * ITEMS_PER_PAGE, currentMoviePage * ITEMS_PER_PAGE)
-                  .map((movie) => {
-                    const show = shows.find((s) => s.id === movie.show_id);
+                {movies.map((movie) => {
+                    const show = displayShows.find((s) => s.id === movie.show_id);
                     return (
                       <div
                         key={movie.id}
@@ -3273,7 +3486,7 @@ const AdminDashboard = () => {
                 )}
               </div>
 
-              {Math.ceil(movies.length / ITEMS_PER_PAGE) > 1 && (
+              {totalMoviePages > 1 && (
                 <Pagination>
                   <PaginationContent className="flex-wrap justify-center">
                     <PaginationItem>
@@ -3286,15 +3499,15 @@ const AdminDashboard = () => {
                         className={currentMoviePage === 1 || loading || bulkLoading ? "pointer-events-none opacity-50" : "cursor-pointer hover:bg-[#e50914] transition-colors"}
                       />
                     </PaginationItem>
-                    {renderPaginationItems(currentMoviePage, Math.ceil(movies.length / ITEMS_PER_PAGE), setCurrentMoviePage)}
+                    {renderPaginationItems(currentMoviePage, totalMoviePages, setCurrentMoviePage)}
                     <PaginationItem>
                       <PaginationNext
                         onClick={() => {
                           if (loading || bulkLoading) return;
-                          setCurrentMoviePage(prev => Math.min(Math.ceil(movies.length / ITEMS_PER_PAGE), prev + 1));
+                          setCurrentMoviePage(prev => Math.min(totalMoviePages, prev + 1));
                           window.scrollTo({ top: 0, behavior: 'smooth' });
                         }}
-                        className={currentMoviePage === Math.ceil(movies.length / ITEMS_PER_PAGE) || loading || bulkLoading ? "pointer-events-none opacity-50" : "cursor-pointer hover:bg-[#e50914] transition-colors"}
+                        className={currentMoviePage === totalMoviePages || loading || bulkLoading ? "pointer-events-none opacity-50" : "cursor-pointer hover:bg-[#e50914] transition-colors"}
                       />
                     </PaginationItem>
                   </PaginationContent>

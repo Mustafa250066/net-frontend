@@ -44,6 +44,7 @@ const ShowDetailPage = () => {
   const [seasons, setSeasons] = useState([]);
   const [episodes, setEpisodes] = useState({});
   const [loading, setLoading] = useState(true);
+  const [episodeTotalPages, setEpisodeTotalPages] = useState(1);
 
   const [activeSeason, setActiveSeason] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
@@ -57,33 +58,39 @@ const ShowDetailPage = () => {
     setCurrentPage(1);
   }, [activeSeason]);
 
+  useEffect(() => {
+    if (!activeSeason) return;
+    fetchSeasonEpisodes(activeSeason, currentPage);
+  }, [activeSeason, currentPage]);
+
+  const fetchSeasonEpisodes = async (seasonId, page) => {
+    try {
+      const response = await axios.get(`${API}/episodes`, {
+        params: { season_id: seasonId, page, limit: EPISODES_PER_PAGE },
+      });
+      setEpisodes((previous) => ({
+        ...previous,
+        [seasonId]: response.data.items,
+      }));
+      setEpisodeTotalPages(response.data.total_pages || 1);
+    } catch (error) {
+      console.error("Error fetching season episodes:", error);
+      toast.error("Failed to load episodes");
+    }
+  };
+
   const fetchShowDetails = async () => {
     try {
-      const showRes = await axios.get(`${API}/shows/${showId}`);
-      const showData = showRes.data;
-      setShow(showData);
-
-      const seasonsRes = await axios.get(`${API}/seasons?show_id=${showData.id}`);
-
-      const sortedSeasons = seasonsRes.data.sort(
-        (a, b) => a.season_number - b.season_number,
+      const detailsRes = await axios.get(
+        `${API}/shows/${showId}/details?page=1&limit=${EPISODES_PER_PAGE}`,
       );
-      setSeasons(sortedSeasons);
-
-      if (sortedSeasons.length > 0) {
-        setActiveSeason(sortedSeasons[0].id);
-      }
-
-      const episodesData = {};
-      for (const season of sortedSeasons) {
-        const episodesRes = await axios.get(
-          `${API}/episodes?season_id=${season.id}`,
-        );
-        episodesData[season.id] = episodesRes.data.sort(
-          (a, b) => a.episode_number - b.episode_number,
-        );
-      }
-      setEpisodes(episodesData);
+      setShow(detailsRes.data.show);
+      setSeasons(detailsRes.data.seasons);
+      setActiveSeason(detailsRes.data.active_season?.id || "");
+      setEpisodes({
+        [detailsRes.data.active_season?.id]: detailsRes.data.episodes.items,
+      });
+      setEpisodeTotalPages(detailsRes.data.episodes.total_pages || 1);
     } catch (error) {
       console.error("Error fetching show details:", error);
       toast.error("Failed to load show details");
@@ -231,10 +238,8 @@ const ShowDetailPage = () => {
             <div className="flex flex-col gap-4 w-full min-w-0">
               {(() => {
                 const seasonEpisodes = episodes[activeSeason] || [];
-                const startIndex = (currentPage - 1) * EPISODES_PER_PAGE;
-                const endIndex = startIndex + EPISODES_PER_PAGE;
-                const paginatedEpisodes = seasonEpisodes.slice(startIndex, endIndex);
-                const totalPages = Math.ceil(seasonEpisodes.length / EPISODES_PER_PAGE);
+                const paginatedEpisodes = seasonEpisodes;
+                const totalPages = episodeTotalPages;
 
                 return (
                   <>
