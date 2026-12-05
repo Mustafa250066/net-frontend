@@ -88,80 +88,50 @@ const VideoPlayerPage = () => {
   const fetchDetails = async () => {
     try {
       if (type === "movie") {
-        // ----- MOVIE MODE -----
-        const movieRes = await axios.get(`${API}/movies/${movieSlug}`);
-        const movie = movieRes.data;
-
-        let fetchedShowName = null;
-
-        if (movie.show_id) {
-          try {
-            const showRes = await axios.get(`${API}/shows/${movie.show_id}`);
-            fetchedShowName = showRes.data.name;
-          } catch (err) {
-            console.error("Error loading collection name:", err);
-          }
-        }
-
+        const userSession = getUserSession();
+        const playerRes = await axios.get(
+          `${API}/player/movie/${movieSlug}?user_session=${encodeURIComponent(userSession)}`,
+        );
+        const movie = playerRes.data.episode;
         setEpisode(movie);
         setShowData({
-          name: fetchedShowName,
+          name: playerRes.data.show?.name || null,
           isMovie: true,
         });
+        setSeasonEpisodes([]);
+        if (playerRes.data.progress > 0) {
+          setTimeout(() => {
+            if (videoRef.current) videoRef.current.currentTime = playerRes.data.progress;
+          }, 100);
+        }
       } else {
-        // ----- EPISODE MODE -----
         const match = seasonEpisode ? seasonEpisode.match(/^(\d+)x(\d+)$/) : null;
         if (!match) {
           throw new Error("Invalid seasonEpisode format");
         }
         const seasonNum = parseInt(match[1], 10);
         const episodeNum = parseInt(match[2], 10);
-
-        // Fetch all shows to find the matching show slug
-        const showsRes = await axios.get(`${API}/shows`);
-        const targetShow = showsRes.data.find(s => slugify(s.name) === showSlug);
-        if (!targetShow) {
-          throw new Error("Show not found");
-        }
-
-        // Fetch seasons for that show
-        const seasonsRes = await axios.get(`${API}/seasons?show_id=${targetShow.id}`);
-        const targetSeason = seasonsRes.data.find(s => s.season_number === seasonNum);
-        if (!targetSeason) {
-          throw new Error("Season not found");
-        }
-
-        // Fetch episodes of that season
-        const episodesRes = await axios.get(`${API}/episodes?season_id=${targetSeason.id}`);
-        const targetEpisode = episodesRes.data.find(e => e.episode_number === episodeNum);
-        if (!targetEpisode) {
-          throw new Error("Episode not found");
-        }
-
+        const userSession = getUserSession();
+        const playerRes = await axios.get(
+          `${API}/player/episode/${encodeURIComponent(showSlug)}/${seasonNum}x${episodeNum}?user_session=${encodeURIComponent(userSession)}`,
+        );
+        const targetEpisode = playerRes.data.episode;
         setEpisode(targetEpisode);
-
-        // Fetch Season Episodes for prev/next navigation
-        const sortedEps = episodesRes.data.sort((a, b) => (a.episode_number || 0) - (b.episode_number || 0));
-        setSeasonEpisodes(sortedEps);
-
+        const navigationEpisodes = [
+          playerRes.data.previous_episode,
+          targetEpisode,
+          playerRes.data.next_episode,
+        ].filter(Boolean);
+        setSeasonEpisodes(navigationEpisodes);
         setShowData({
-          name: targetShow.name,
-          season_number: targetSeason.season_number,
+          name: playerRes.data.show.name,
+          season_number: playerRes.data.season.season_number,
           isMovie: false,
         });
-
-        // Load saved progress
-        const userSession = getUserSession();
-        try {
-          const progressRes = await axios.get(
-            `${API}/watch-progress/${userSession}/${targetEpisode.id}`,
-          );
-
-          if (progressRes.data.progress > 0 && videoRef.current) {
-            videoRef.current.currentTime = progressRes.data.progress;
-          }
-        } catch (err) {
-          console.error("Error loading watch progress:", err);
+        if (playerRes.data.progress > 0) {
+          setTimeout(() => {
+            if (videoRef.current) videoRef.current.currentTime = playerRes.data.progress;
+          }, 100);
         }
       }
     } catch (error) {
@@ -173,8 +143,6 @@ const VideoPlayerPage = () => {
   };
 
   const handleVideoPlay = () => {
-    if (type === "movie") return;
-
     progressInterval.current = setInterval(() => {
       if (videoRef.current && !videoRef.current.paused) {
         saveProgress(videoRef.current.currentTime);
@@ -185,7 +153,7 @@ const VideoPlayerPage = () => {
   const handleVideoPause = () => {
     if (progressInterval.current) clearInterval(progressInterval.current);
 
-    if (videoRef.current && type !== "movie") {
+    if (videoRef.current) {
       saveProgress(videoRef.current.currentTime);
     }
   };
@@ -193,11 +161,20 @@ const VideoPlayerPage = () => {
   const saveProgress = async (currentTime) => {
     try {
       const userSession = getUserSession();
-      await axios.post(`${API}/watch-progress`, {
-        user_session: userSession,
-        episode_id: episode?.id,
-        progress: currentTime,
-      });
+      await axios.post(`${API}/watch-progress`, type === "movie"
+        ? {
+            user_session: userSession,
+            media_type: "movie",
+            media_id: episode?.id,
+            progress: currentTime,
+          }
+        : {
+            user_session: userSession,
+            episode_id: episode?.id,
+            media_type: "episode",
+            media_id: episode?.id,
+            progress: currentTime,
+          });
     } catch (error) {
       console.error("Error saving progress:", error);
     }

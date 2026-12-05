@@ -25,24 +25,13 @@ const MovieDetailPage = () => {
       setMovie(null);
       setRelatedMovies([]);
       try {
-        const res = await axios.get(`${API}/movies/${movieId}`);
-        const currentMovie = res.data;
+        const res = await axios.get(
+          `${API}/movies/${movieId}/details?page=1&limit=20`,
+        );
+        const currentMovie = res.data.movie;
         setMovie(currentMovie);
-
-        if (currentMovie.show_id) {
-          const relatedRes = await axios.get(
-            `${API}/movies?show_id=${currentMovie.show_id}`,
-          );
-          // Filter out the current movie from the list of related movies
-          const otherMovies = relatedRes.data.filter(
-            (m) => m.id !== currentMovie.id,
-          );
-          const showRes = await axios.get(
-            `${API}/shows/${currentMovie.show_id}`,
-          );
-          setShowName(showRes.data.name);
-          setRelatedMovies(otherMovies);
-        }
+        setShowName(res.data.show_name);
+        setRelatedMovies(res.data.related_movies.items);
       } catch (error) {
         console.error("Error loading movie:", error);
         toast.error("Failed to load movie details");

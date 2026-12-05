@@ -806,6 +806,7 @@ const AdminDashboard = () => {
     try {
       const movieData = {
         ...movieForm,
+        show_id: movieForm.show_id?.trim() || null,
         duration: movieForm.duration ? Number(movieForm.duration) : null,
       };
       await axiosInstance.post("/movies", movieData);
@@ -878,6 +879,7 @@ const AdminDashboard = () => {
     try {
       const movieData = {
         ...movieForm,
+        show_id: movieForm.show_id?.trim() || null,
         duration: movieForm.duration ? Number(movieForm.duration) : null,
       };
       await axiosInstance.put(`/movies/${editingMovie.id}`, movieData);
@@ -1128,7 +1130,9 @@ const AdminDashboard = () => {
               }
 
               await axiosInstance.post("/movies", {
-                show_id: bulkForm.show_id === "none" ? "" : bulkForm.show_id,
+                show_id: bulkForm.show_id === "none"
+                  ? null
+                  : (bulkForm.show_id?.trim() || null),
                 title: title,
                 description: getCellValue(item, ['description', 'summary', 'desc']),
                 video_url: videoUrl,
