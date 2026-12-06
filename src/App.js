@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { BrowserRouter, Routes, Route, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import '@/App.css';
 import HomePage from './pages/HomePage';
@@ -41,18 +41,28 @@ function App() {
   return (
     <div className="App">
       <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/show/:showId" element={<ShowDetailPage />} />
-          <Route path="/movie/:movieId" element={<MovieDetailPage />} />
-          <Route path="/watch/show/:showSlug/:seasonEpisode" element={<VideoPlayerPage />} />
-          <Route path="/watch/movie/:movieSlug" element={<VideoPlayerPage />} />
-          <Route path="/admin" element={<AdminDashboard />} />
-        </Routes>
+        <AppRoutes />
       </BrowserRouter>
       <Toaster position="top-right" richColors />
-      <Footer />
     </div>
+  );
+}
+
+function AppRoutes() {
+  const { pathname } = useLocation();
+
+  return (
+    <>
+      <Routes>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/show/:showId" element={<ShowDetailPage />} />
+        <Route path="/movie/:movieId" element={<MovieDetailPage />} />
+        <Route path="/watch/show/:showSlug/:seasonEpisode" element={<VideoPlayerPage />} />
+        <Route path="/watch/movie/:movieSlug" element={<VideoPlayerPage />} />
+        <Route path="/admin" element={<AdminDashboard />} />
+      </Routes>
+      {pathname.replace(/\/+$/, "") !== "/admin" && <Footer />}
+    </>
   );
 }
 

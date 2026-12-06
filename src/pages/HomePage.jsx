@@ -229,13 +229,14 @@ const HomePage = () => {
 
   // Skeleton loader component
   const SkeletonCard = () => (
-    <div className="animate-pulse">
-      <div className="bg-[#1a1a1a] rounded-lg overflow-hidden">
-        <div className="aspect-[2/3] bg-gradient-to-br from-gray-700 to-gray-800"></div>
-        <div className="p-2 sm:p-3">
-          <div className="h-3 sm:h-4 bg-gray-700 rounded w-3/4 mb-1 sm:mb-2"></div>
-          <div className="h-2 sm:h-3 bg-gray-700 rounded w-full"></div>
-        </div>
+    <div className="rounded-lg border border-gray-800/70 bg-[#111111]">
+      <div className="aspect-[2/3] overflow-hidden rounded-t-lg bg-gray-900">
+        <div className="h-full w-full animate-pulse bg-gradient-to-br from-gray-800 via-gray-700/70 to-gray-900" />
+      </div>
+      <div className="space-y-2 p-2 sm:p-3" aria-hidden="true">
+        <div className="h-3 w-3/4 animate-pulse rounded bg-gray-700/80 sm:h-4"></div>
+        <div className="h-2 w-full animate-pulse rounded bg-gray-800 sm:h-3"></div>
+        <div className="h-2 w-2/3 animate-pulse rounded bg-gray-800 sm:h-3"></div>
       </div>
     </div>
   );
@@ -342,6 +343,12 @@ const HomePage = () => {
                 <h3 className="text-lg xs:text-xl sm:text-2xl font-semibold break-words">
                   Browse All
                 </h3>
+                {loading && content.length > 0 && (
+                  <span role="status" className="flex items-center gap-2 text-xs text-gray-500 sm:text-sm">
+                    <span className="h-3 w-3 animate-spin rounded-full border-2 border-gray-700 border-t-[#e50914]" />
+                    Updating catalog
+                  </span>
+                )}
               </div>
             </div>
             
@@ -361,6 +368,8 @@ const HomePage = () => {
             {content.length === 0 && loading ? (
               <div
                 data-testid="catalog-loading-skeleton"
+                role="status"
+                aria-label="Loading catalog"
                 className="grid grid-cols-2 xs:grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 xl:grid-cols-4 gap-5 xs:gap-3 sm:gap-5 px-1 xs:px-2 sm:px-0"
               >
                 {Array.from({ length: ITEMS_PER_PAGE }, (_, index) => (

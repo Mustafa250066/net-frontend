@@ -1,10 +1,15 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { forwardRef, useState, useEffect, useRef, useImperativeHandle } from "react";
 import { Maximize, Minimize } from "lucide-react";
 
-export default function VideoPlayer({ url }) {
+const VideoPlayer = forwardRef(function VideoPlayer({ url, onPlay, onPause }, ref) {
   const containerRef = useRef(null);
+  const videoElementRef = useRef(null);
   const [scale, setScale] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [playerLoading, setPlayerLoading] = useState(true);
+  const [playerError, setPlayerError] = useState(false);
+
+  useImperativeHandle(ref, () => videoElementRef.current);
 
   // Helper to detect YouTube URL
   const isYouTubeUrl = (link) => {
@@ -128,6 +133,11 @@ export default function VideoPlayer({ url }) {
 
   const embedUrl = getEmbedUrl(url);
   const isDirectVideo = /\.(mp4|webm|ogg|mov|avi|mkv|m3u8)(\?|$)/i.test(embedUrl);
+
+  useEffect(() => {
+    setPlayerLoading(true);
+    setPlayerError(false);
+  }, [embedUrl]);
   
   return (
     <div ref={containerRef} className="w-full h-full bg-black overflow-hidden sm:rounded-xl shadow-lg relative group">
@@ -169,6 +179,7 @@ export default function VideoPlayer({ url }) {
       
       {isDirectVideo ? (
         <video
+          ref={videoElementRef}
           className="w-full h-full absolute inset-0"
           controls
           playsInline
@@ -176,6 +187,14 @@ export default function VideoPlayer({ url }) {
           controlsList="nodownload noplaybackrate"
           disablePictureInPicture
           style={{ objectFit: 'contain', backgroundColor: '#000' }}
+          onLoadedData={() => setPlayerLoading(false)}
+          onCanPlay={() => setPlayerLoading(false)}
+          onError={() => {
+            setPlayerLoading(false);
+            setPlayerError(true);
+          }}
+          onPlay={onPlay}
+          onPause={onPause}
         >
           <source src={embedUrl} />
           Your browser does not support the video tag.
@@ -186,8 +205,25 @@ export default function VideoPlayer({ url }) {
           className="scaled-iframe"
           allowFullScreen
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+          title="Video player"
+          onLoad={() => setPlayerLoading(false)}
         />
+      )}
+      {isDirectVideo && (playerLoading || playerError) && (
+        <div
+          role={playerError ? "alert" : "status"}
+          className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-black/80 text-center"
+        >
+          {playerLoading && (
+            <div className="h-10 w-10 animate-spin rounded-full border-2 border-gray-700 border-t-[#e50914]" />
+          )}
+          <p className="px-4 text-sm text-gray-300">
+            {playerError ? "This video could not be loaded." : "Opening video…"}
+          </p>
+        </div>
       )}
     </div>
   );
-}
+});
+
+export default VideoPlayer;

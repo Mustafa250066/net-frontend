@@ -5,7 +5,7 @@ import { API } from "../App";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, Play, Info } from "lucide-react";
 import { toast } from "sonner";
-import NetflixSpinner from "@/components/NetflixSpinner";
+import DetailPageSkeleton from "@/components/DetailPageSkeleton";
 import {
   Select,
   SelectContent,
@@ -51,6 +51,11 @@ const ShowDetailPage = () => {
   const EPISODES_PER_PAGE = 10;
 
   useEffect(() => {
+    setLoading(true);
+    setShow(null);
+    setSeasons([]);
+    setEpisodes({});
+    setActiveSeason("");
     fetchShowDetails();
   }, [showId]);
 
@@ -121,7 +126,7 @@ const ShowDetailPage = () => {
   };
 
   if (loading) {
-    return <NetflixSpinner fullScreen />;
+    return <DetailPageSkeleton type="show" />;
   }
 
   if (!show) {
