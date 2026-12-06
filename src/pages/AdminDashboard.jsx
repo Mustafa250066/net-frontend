@@ -28,6 +28,7 @@ import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { Plus, Trash2, Edit, LogOut, Key, Home, Eye, EyeOff, Menu, X, ChevronLeft, ChevronRight, FileText, FileCheck2, Search, Info, LayoutDashboard, Library, Layers, Clapperboard, Film } from "lucide-react";
 import { toast } from "sonner";
 import convertToDirectUrl from '../lib/convert';
+import formatDuration from "@/lib/formatDuration";
 import {
   Pagination,
   PaginationContent,
@@ -94,6 +95,7 @@ const AdminDashboard = () => {
   // Modals
   const [showDialog, setShowDialog] = useState(false);
   const [selectedShowDetails, setSelectedShowDetails] = useState(null);
+  const [selectedMovieDetails, setSelectedMovieDetails] = useState(null);
   const [showDetailsCounts, setShowDetailsCounts] = useState(null);
   const [showDetailsLoading, setShowDetailsLoading] = useState(false);
   const showDetailsRequest = useRef(0);
@@ -2286,6 +2288,83 @@ const AdminDashboard = () => {
 
         {/* Show Details Dialog */}
         <Dialog
+          open={Boolean(selectedMovieDetails)}
+          onOpenChange={(open) => {
+            if (!open) setSelectedMovieDetails(null);
+          }}
+        >
+          <DialogContent className="bg-[#1a1a1a] text-white border-gray-800 w-[95vw] sm:max-w-2xl max-h-[90vh] overflow-y-auto rounded-xl">
+            {selectedMovieDetails && (() => {
+              const movieShow = displayShows.find((show) => show.id === selectedMovieDetails.show_id);
+              const imageUrl = selectedMovieDetails.thumbnail_url || selectedMovieDetails.poster_url;
+
+              return (
+                <>
+                  <DialogHeader className="border-b border-gray-800 pb-4">
+                    <DialogTitle className="text-xl sm:text-2xl font-bold">
+                      {selectedMovieDetails.title}
+                    </DialogTitle>
+                    <DialogDescription className="text-gray-400">
+                      {movieShow?.name || "Standalone movie"}
+                    </DialogDescription>
+                  </DialogHeader>
+
+                  <div className="space-y-5 pt-1">
+                    <div className="flex justify-center rounded-lg border border-gray-800 bg-black/40 p-4">
+                      <div className="flex flex-col items-center gap-3">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">Artwork</p>
+                        {imageUrl ? (
+                          <img
+                            src={convertToDirectUrl(imageUrl)}
+                            alt={`${selectedMovieDetails.title} artwork`}
+                            className="h-56 w-40 rounded-md object-cover shadow-lg"
+                          />
+                        ) : (
+                          <div className="flex h-56 w-40 items-center justify-center rounded-md border border-gray-800 bg-[#111111]">
+                            <Film className="h-10 w-10 text-gray-600" />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="rounded-lg border border-gray-800 bg-[#111111] p-4">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">Collection</p>
+                        <p className="mt-2 text-sm font-medium text-gray-200">
+                          {movieShow?.name || "Standalone movie"}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-gray-800 bg-[#111111] p-4">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">Duration</p>
+                        <p className="mt-2 text-sm font-medium text-gray-200">
+                          {selectedMovieDetails.duration
+                            ? formatDuration(selectedMovieDetails.duration)
+                            : "Not specified"}
+                        </p>
+                      </div>
+                    </div>
+
+                    <section>
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-500">Description</h3>
+                      <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-gray-300">
+                        {selectedMovieDetails.description || "No description available."}
+                      </p>
+                    </section>
+
+                    <div className="border-t border-gray-800 pt-3 text-xs text-gray-500">
+                      Added: {selectedMovieDetails.created_at
+                        ? new Date(selectedMovieDetails.created_at).toLocaleDateString()
+                        : "Date unavailable"}
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
+          </DialogContent>
+        </Dialog>
+
+        {/* Show Details Dialog */}
+        <Dialog
           open={Boolean(selectedShowDetails)}
           onOpenChange={(open) => {
             if (open) return;
@@ -3029,7 +3108,7 @@ const AdminDashboard = () => {
                         <th className="px-4 py-3 font-medium">Poster</th>
                         <th className="px-4 py-3 font-medium">Title</th>
                         <th className="px-4 py-3 font-medium">Description</th>
-                        <th className="px-4 py-3 font-medium">Poster status</th>
+                        <th className="px-4 py-3 font-medium">Added</th>
                         <th className="px-4 py-3 font-medium text-right">Actions</th>
                       </tr>
                     </thead>
@@ -3039,7 +3118,7 @@ const AdminDashboard = () => {
                           <td className="px-4 py-3"><Skeleton className="h-16 w-12 bg-gray-800" /></td>
                           <td className="px-4 py-3"><Skeleton className="h-4 w-36 bg-gray-800" /></td>
                           <td className="px-4 py-3"><Skeleton className="h-4 w-64 bg-gray-800" /></td>
-                          <td className="px-4 py-3"><Skeleton className="h-6 w-20 rounded-full bg-gray-800" /></td>
+                          <td className="px-4 py-3"><Skeleton className="h-4 w-24 bg-gray-800" /></td>
                           <td className="px-4 py-3"><Skeleton className="ml-auto h-8 w-24 bg-gray-800" /></td>
                         </tr>
                       ))}
@@ -3064,14 +3143,15 @@ const AdminDashboard = () => {
                               >
                                 {show.name}
                               </button>
-                              <span className="text-[11px] text-gray-600">ID {show.id.slice(0, 8)}</span>
                             </td>
                             <td className="px-4 py-3 max-w-[360px]">
                               <p className="text-sm text-gray-400 line-clamp-2">{show.description || "No description"}</p>
                             </td>
                             <td className="px-4 py-3">
-                              <span className={`inline-flex rounded-full px-2 py-1 text-[11px] font-semibold ${hasPoster ? "bg-green-500/10 text-green-400" : "bg-yellow-500/10 text-yellow-400"}`}>
-                                {hasPoster ? "Available" : "Missing"}
+                              <span className="text-sm text-gray-400">
+                                {show.created_at && !Number.isNaN(Date.parse(show.created_at))
+                                  ? new Date(show.created_at).toLocaleDateString()
+                                  : "—"}
                               </span>
                             </td>
                             <td className="px-4 py-3">
@@ -3155,6 +3235,15 @@ const AdminDashboard = () => {
           <TabsContent value="seasons" className="mt-4 sm:mt-6">
             {(() => {
               const showsWithSeasons = displayShows.filter((show) => getSeasonsByShow(show.id).length > 0);
+              showsWithSeasons.sort((showA, showB) => {
+                const latestSeasonDate = (showId) => Math.max(
+                  ...getSeasonsByShow(showId).map((season) => {
+                    const createdAt = Date.parse(season.created_at);
+                    return Number.isNaN(createdAt) ? 0 : createdAt;
+                  }),
+                );
+                return latestSeasonDate(showB.id) - latestSeasonDate(showA.id);
+              });
 
               return (
                 <>
@@ -3579,86 +3668,110 @@ const AdminDashboard = () => {
             </div>
 
             <div className="space-y-6">
-              <div className="space-y-3 sm:space-y-4">
-                {dataLoading && movies.length === 0 && (
-                  <div className="space-y-3" role="status" aria-label="Loading movies">
-                    {Array.from({ length: 5 }, (_, index) => (
-                      <div key={index} className="rounded-lg border border-gray-800 bg-[#1a1a1a] p-4" aria-hidden="true">
-                        <Skeleton className="mb-3 h-5 w-1/3 bg-gray-800" />
-                        <Skeleton className="h-4 w-2/3 bg-gray-800" />
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {movies.map((movie) => {
-                    const show = displayShows.find((s) => s.id === movie.show_id);
-                    return (
-                      <div
-                        key={movie.id}
-                        className="bg-[#1a1a1a] border border-gray-800 rounded-lg p-3 sm:p-4 overflow-hidden group transition-all"
-                      >
-                        <div className="flex flex-col sm:flex-row justify-between items-start gap-3">
-                          <div className="flex-1 min-w-0 w-full">
-                            <div className="flex items-center gap-3 mb-1">
-                              <input
-                                type="checkbox"
-                                className={`h-4 w-4 rounded border-gray-700 bg-black text-[#e50914] focus:ring-[#e50914] cursor-pointer shrink-0 transition-opacity ${selectedMovies.includes(movie.id) ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
-                                checked={selectedMovies.includes(movie.id)}
-                                onChange={() => {
-                                  if (loading || bulkLoading) return;
-                                  if (selectedMovies.includes(movie.id)) {
-                                    setSelectedMovies(selectedMovies.filter(id => id !== movie.id));
-                                  } else {
-                                    setSelectedMovies([...selectedMovies, movie.id]);
-                                  }
-                                }}
-                                disabled={loading || bulkLoading}
-                              />
-                              <p className="text-xs sm:text-sm text-gray-400 truncate flex-1" title={show?.name}>
-                                {show?.name || "Single Movie"}
-                              </p>
-                            </div>
-                            <h3 className="text-sm sm:text-base md:text-lg font-semibold mb-2 break-words line-clamp-1" title={movie.title}>
-                              {truncateText(movie.title, 60)}
-                            </h3>
-                            {movie.description && (
-                              <p className="text-xs sm:text-sm text-gray-400 mb-2 break-words line-clamp-2">
-                                {movie.description}
-                              </p>
-                            )}
-                            <p className="text-xs sm:text-sm text-gray-500 truncate" title={movie.video_url}>
-                              URL: {truncateText(movie.video_url, 60)}
-                            </p>
-                          </div>
-                          <div className="flex gap-2 flex-shrink-0">
-                            <Button
-                              data-testid={`edit-movie-${movie.id}`}
-                              onClick={() => handleEditMovie(movie)}
-                              variant="outline"
-                              size="sm"
-                              className="h-8 sm:h-9"
-                              disabled={loading || bulkLoading}
-                            >
-                              <Edit className="h-3 w-3 sm:h-4 sm:w-4" />
-                            </Button>
-                            <Button
-                              data-testid={`delete-movie-${movie.id}`}
-                              onClick={() => handleDeleteMovie(movie.id)}
-                              variant="destructive"
-                              size="sm"
-                              className="h-8 sm:h-9"
-                              disabled={loading || bulkLoading}
-                            >
-                              <Trash2 className="h-3 w-3 sm:h-4 sm:w-4" />
-                            </Button>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
+              <div className="overflow-hidden rounded-xl border border-gray-800 bg-[#151515]">
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[1000px] text-left">
+                    <thead className="bg-[#111111] text-xs uppercase tracking-wider text-gray-500">
+                      <tr>
+                        <th className="px-4 py-3 font-medium">Poster</th>
+                        <th className="px-4 py-3 font-medium">Title</th>
+                        <th className="px-4 py-3 font-medium">Collection</th>
+                        <th className="px-4 py-3 font-medium">Description</th>
+                        <th className="px-4 py-3 font-medium">Duration</th>
+                        <th className="px-4 py-3 font-medium text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-800">
+                      {dataLoading && movies.length === 0 && Array.from({ length: 5 }, (_, index) => (
+                        <tr key={`loading-movie-${index}`} aria-hidden="true">
+                          <td className="px-4 py-3"><Skeleton className="h-16 w-12 bg-gray-800" /></td>
+                          <td className="px-4 py-3"><Skeleton className="h-4 w-36 bg-gray-800" /></td>
+                          <td className="px-4 py-3"><Skeleton className="h-4 w-28 bg-gray-800" /></td>
+                          <td className="px-4 py-3"><Skeleton className="h-4 w-56 bg-gray-800" /></td>
+                          <td className="px-4 py-3"><Skeleton className="h-4 w-16 bg-gray-800" /></td>
+                          <td className="px-4 py-3"><Skeleton className="ml-auto h-8 w-20 bg-gray-800" /></td>
+                        </tr>
+                      ))}
+                      {movies.map((movie) => {
+                        const show = displayShows.find((item) => item.id === movie.show_id);
+                        const posterUrl = movie.poster_url || movie.thumbnail_url;
+                        return (
+                          <tr key={movie.id} className="group hover:bg-white/[0.025] transition-colors">
+                            <td className="px-4 py-3">
+                              {posterUrl ? (
+                                <img
+                                  src={convertToDirectUrl(posterUrl)}
+                                  alt={`${movie.title} poster`}
+                                  className="h-16 w-12 rounded-md bg-gray-900 object-cover"
+                                />
+                              ) : (
+                                <div className="flex h-16 w-12 items-center justify-center rounded-md border border-gray-800 bg-gray-900" aria-label="No poster">
+                                  <Film className="h-5 w-5 text-gray-600" />
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-4 py-3">
+                              <button
+                                onClick={() => handleEditMovie(movie)}
+                                className="max-w-[220px] truncate text-left text-sm font-semibold text-white hover:text-[#e50914]"
+                                title={movie.title}
+                              >
+                                {movie.title}
+                              </button>
+                            </td>
+                            <td className="px-4 py-3">
+                              <span className="text-sm text-gray-400">{show?.name || "Standalone movie"}</span>
+                            </td>
+                            <td className="max-w-[340px] px-4 py-3">
+                              <p className="line-clamp-2 text-sm text-gray-400">{movie.description || "No description"}</p>
+                            </td>
+                            <td className="px-4 py-3 text-sm text-gray-400">
+                              {movie.duration ? formatDuration(movie.duration) : "—"}
+                            </td>
+                            <td className="px-4 py-3">
+                              <div className="flex justify-end gap-2">
+                                <Button
+                                  data-testid={`movie-details-${movie.id}`}
+                                  onClick={() => setSelectedMovieDetails(movie)}
+                                  variant="outline"
+                                  size="sm"
+                                  aria-label={`View details for ${movie.title}`}
+                                  title="View details"
+                                  disabled={loading || bulkLoading}
+                                >
+                                  <Info className="h-3.5 w-3.5" />
+                                </Button>
+                                <Button
+                                  data-testid={`edit-movie-${movie.id}`}
+                                  onClick={() => handleEditMovie(movie)}
+                                  variant="outline"
+                                  size="sm"
+                                  aria-label={`Edit ${movie.title}`}
+                                  disabled={loading || bulkLoading}
+                                >
+                                  <Edit className="h-3.5 w-3.5" />
+                                </Button>
+                                <Button
+                                  data-testid={`delete-movie-${movie.id}`}
+                                  onClick={() => handleDeleteMovie(movie.id)}
+                                  variant="destructive"
+                                  size="sm"
+                                  aria-label={`Delete ${movie.title}`}
+                                  disabled={loading || bulkLoading}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
                 {!dataLoading && movies.length === 0 && (
-                  <div className="text-center py-8 sm:py-12">
-                    <p className="text-gray-400">No movies found. Click "Add Movie" to create one.</p>
+                  <div className="py-10 text-center text-gray-400">
+                    No movies found. Click "Add Movie" to create one.
                   </div>
                 )}
               </div>
