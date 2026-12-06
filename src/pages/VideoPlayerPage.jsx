@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { ArrowLeft, Info, PlayCircle, ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import VideoPlayer from "@/components/VideoPlayer";
-import NetflixSpinner from "@/components/NetflixSpinner";
+import PlayerPageSkeleton from "@/components/PlayerPageSkeleton";
 import formatDuration from "@/lib/formatDuration";
 const slugify = (text) => {
   if (!text) return "";
@@ -181,7 +181,7 @@ const VideoPlayerPage = () => {
   };
 
   if (loading) {
-    return <NetflixSpinner fullScreen />;
+    return <PlayerPageSkeleton />;
   }
 
   if (!episode) {

@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Dialog,
   DialogContent,
@@ -23,8 +24,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Plus, Trash2, Edit, LogOut, Key, Home, Eye, EyeOff, Menu, X, ChevronLeft, ChevronRight, FileText, FileCheck2, Search, Info } from "lucide-react";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { Plus, Trash2, Edit, LogOut, Key, Home, Eye, EyeOff, Menu, X, ChevronLeft, ChevronRight, FileText, FileCheck2, Search, Info, LayoutDashboard, Library, Layers, Clapperboard, Film } from "lucide-react";
 import { toast } from "sonner";
 import convertToDirectUrl from '../lib/convert';
 import {
@@ -92,6 +93,10 @@ const AdminDashboard = () => {
 
   // Modals
   const [showDialog, setShowDialog] = useState(false);
+  const [selectedShowDetails, setSelectedShowDetails] = useState(null);
+  const [showDetailsCounts, setShowDetailsCounts] = useState(null);
+  const [showDetailsLoading, setShowDetailsLoading] = useState(false);
+  const showDetailsRequest = useRef(0);
   const [seasonDialog, setSeasonDialog] = useState(false);
   const [episodeDialog, setEpisodeDialog] = useState(false);
   const [movieDialog, setMovieDialog] = useState(false);
@@ -117,7 +122,7 @@ const AdminDashboard = () => {
   // Search State
   const [adminSearchQuery, setAdminSearchQuery] = useState("");
   const [adminSearchFilters, setAdminSearchFilters] = useState(["shows", "seasons", "episodes", "movies"]);
-  const [activeTab, setActiveTab] = useState("shows");
+  const [activeTab, setActiveTab] = useState("overview");
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
 
   // Forms
@@ -242,7 +247,9 @@ const AdminDashboard = () => {
     };
     const types = activeTab === "search"
       ? adminSearchFilters
-      : [activeTab];
+      : activeTab === "overview"
+        ? ["shows", "seasons", "episodes", "movies"]
+        : [activeTab];
     if (activeTab === "search" && !debouncedSearchQuery) {
       setShows([]);
       setSeasons([]);
@@ -437,6 +444,34 @@ const AdminDashboard = () => {
       toast.error("Failed to delete show");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const openShowDetails = async (show) => {
+    const requestId = ++showDetailsRequest.current;
+    setSelectedShowDetails(show);
+    setShowDetailsCounts(null);
+    setShowDetailsLoading(true);
+
+    try {
+      const params = { show_id: show.id, page: 1, limit: 1 };
+      const [seasonsResponse, episodesResponse, moviesResponse] = await Promise.all([
+        axios.get(`${API}/seasons`, { params }),
+        axios.get(`${API}/episodes`, { params }),
+        axios.get(`${API}/movies`, { params }),
+      ]);
+
+      if (requestId !== showDetailsRequest.current) return;
+      setShowDetailsCounts({
+        seasons: seasonsResponse.data.total,
+        episodes: episodesResponse.data.total,
+        movies: moviesResponse.data.total,
+      });
+    } catch (error) {
+      if (requestId !== showDetailsRequest.current) return;
+      toast.error("Failed to load show details");
+    } finally {
+      if (requestId === showDetailsRequest.current) setShowDetailsLoading(false);
     }
   };
 
@@ -1443,117 +1478,107 @@ const AdminDashboard = () => {
   // Admin Dashboard
   return (
     <div className="min-h-screen bg-black">
-      {/* Header */}
-      <header className="bg-[#1a1a1a] border-b border-gray-800 sticky top-0 z-50">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-4">
-          <div className="flex items-center justify-between">
-            <h1 className="text-xl sm:text-2xl font-bold text-[#e50914] truncate">
-              Admin Dashboard
-            </h1>
-
-            {/* Desktop Menu */}
-            <div className="hidden md:flex gap-2">
-              <Button
-                data-testid="home-btn"
-                onClick={() => navigate("/")}
-                variant="outline"
-                className="border-gray-700"
-                size="sm"
-                disabled={loading || bulkLoading}
-              >
-                <Home className="mr-2 h-4 w-4" />
-                Home
-              </Button>
-              <Button
-                data-testid="change-password-btn"
-                onClick={() => setPasswordDialog(true)}
-                variant="outline"
-                className="border-gray-700"
-                size="sm"
-                disabled={loading || bulkLoading}
-              >
-                <Key className="mr-2 h-4 w-4" />
-                Change Password
-              </Button>
-              <Button
-                data-testid="logout-btn"
-                onClick={handleLogout}
-                variant="outline"
-                className="border-[#e50914] text-[#e50914] hover:text-white hover:bg-[#e50914]"
-                size="sm"
-                disabled={loading || bulkLoading}
-              >
-                <LogOut className="mr-2 h-4 w-4" />
-                Logout
-              </Button>
-            </div>
-
-            {/* Mobile Menu Button */}
-            <Button
-              variant="ghost"
-              size="sm"
-              className="md:hidden"
-              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              disabled={loading || bulkLoading}
-            >
-              {mobileMenuOpen ? (
-                <X className="h-5 w-5 text-gray-400" />
-              ) : (
-                <Menu className="h-5 w-5 text-gray-400" />
-              )}
-            </Button>
-          </div>
-
-          {/* Mobile Dropdown Menu */}
-          {mobileMenuOpen && (
-            <div className="md:hidden mt-3 pt-3 border-t border-gray-800 space-y-2 animate-in slide-in-from-top-2 duration-200">
-              <Button
-                data-testid="home-btn-mobile"
-                onClick={() => {
-                  navigate("/");
-                  setMobileMenuOpen(false);
-                }}
-                variant="outline"
-                className="w-full justify-start border-gray-700"
-                size="sm"
-                disabled={loading || bulkLoading}
-              >
-                <Home className="mr-2 h-4 w-4" />
-                Home
-              </Button>
-              <Button
-                data-testid="change-password-btn-mobile"
-                onClick={() => {
-                  setPasswordDialog(true);
-                  setMobileMenuOpen(false);
-                }}
-                variant="outline"
-                className="w-full justify-start border-gray-700"
-                size="sm"
-                disabled={loading || bulkLoading}
-              >
-                <Key className="mr-2 h-4 w-4" />
-                Change Password
-              </Button>
-              <Button
-                data-testid="logout-btn-mobile"
-                onClick={handleLogout}
-                variant="outline"
-                className="w-full justify-start border-red-500 text-red-500 hover:text-white hover:bg-red-500"
-                size="sm"
-                disabled={loading || bulkLoading}
-              >
-                <LogOut className="mr-2 h-4 w-4" />
-                Logout
-              </Button>
-            </div>
-          )}
+      <aside className="hidden md:flex fixed inset-y-0 left-0 z-50 w-64 flex-col border-r border-gray-800 bg-[#111111]">
+        <div className="h-16 flex items-center px-5 border-b border-gray-800">
+          <h1 className="text-lg font-bold text-[#e50914]">FlixPort Admin</h1>
         </div>
+        <nav className="flex-1 p-3 space-y-1">
+          {[
+            { id: "overview", label: "Dashboard", icon: LayoutDashboard },
+            { id: "shows", label: "Shows", icon: Library },
+            { id: "seasons", label: "Seasons", icon: Layers },
+            { id: "episodes", label: "Episodes", icon: Clapperboard },
+            { id: "movies", label: "Movies", icon: Film },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setActiveTab(item.id)}
+                disabled={loading || bulkLoading}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                  activeTab === item.id
+                    ? "bg-[#e50914] text-white"
+                    : "text-gray-400 hover:text-white hover:bg-white/5"
+                } disabled:opacity-50`}
+              >
+                <Icon className="h-4 w-4" />
+                {item.label}
+              </button>
+            );
+          })}
+          {adminSearchQuery && activeTab === "search" && (
+            <button
+              onClick={() => setActiveTab("search")}
+              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium bg-[#e50914] text-white"
+            >
+              <Search className="h-4 w-4" />
+              Search results
+              <span className="ml-auto text-xs">{totalSearchCount}</span>
+            </button>
+          )}
+        </nav>
+        <div className="p-3 border-t border-gray-800 space-y-1">
+          <Button variant="ghost" size="sm" onClick={() => navigate("/")} className="w-full justify-start text-gray-400 hover:text-white hover:bg-white/5">
+            <Home className="mr-2 h-4 w-4" /> Home
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => setPasswordDialog(true)} className="w-full justify-start text-gray-400 hover:text-white hover:bg-white/5">
+            <Key className="mr-2 h-4 w-4" /> Change Password
+          </Button>
+          <Button variant="ghost" size="sm" onClick={handleLogout} className="w-full justify-start text-red-400 hover:text-white hover:bg-[#e50914]">
+            <LogOut className="mr-2 h-4 w-4" /> Logout
+          </Button>
+        </div>
+      </aside>
+
+      <header className="md:hidden bg-[#111111] border-b border-gray-800 sticky top-0 z-50">
+        <div className="px-4 py-3 flex items-center justify-between">
+          <h1 className="text-lg font-bold text-[#e50914]">FlixPort Admin</h1>
+          <Button variant="ghost" size="sm" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>
+            {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </Button>
+        </div>
+        {mobileMenuOpen && (
+          <nav className="px-3 pb-3 flex flex-col gap-1">
+            {[
+              { id: "overview", label: "Dashboard" },
+              { id: "shows", label: "Shows" },
+              { id: "seasons", label: "Seasons" },
+              { id: "episodes", label: "Episodes" },
+              { id: "movies", label: "Movies" },
+            ].map((item) => (
+              <button
+                key={item.id}
+                onClick={() => {
+                  setActiveTab(item.id);
+                  setMobileMenuOpen(false);
+                }}
+                className={`px-3 py-2 rounded-lg text-sm ${activeTab === item.id ? "bg-[#e50914] text-white" : "bg-[#1a1a1a] text-gray-400"}`}
+              >
+                {item.label}
+              </button>
+            ))}
+            {adminSearchQuery && activeTab === "search" && (
+              <button
+                onClick={() => {
+                  setActiveTab("search");
+                  setMobileMenuOpen(false);
+                }}
+                className="flex items-center justify-between px-3 py-2 rounded-lg text-sm bg-[#e50914] text-white"
+              >
+                <span className="flex items-center gap-2"><Search className="h-4 w-4" /> Search results</span>
+                <span>{totalSearchCount}</span>
+              </button>
+            )}
+            <button onClick={() => navigate("/")} className="w-full text-left px-3 py-2 rounded-lg text-sm bg-[#1a1a1a] text-gray-400 hover:bg-white/5">Home</button>
+            <button onClick={() => setPasswordDialog(true)} className="w-full text-left px-3 py-2 rounded-lg text-sm bg-[#1a1a1a] text-gray-400 hover:bg-white/5">Change Password</button>
+            <button onClick={handleLogout} className="w-full text-left px-3 py-2 rounded-lg text-sm bg-[#1a1a1a] text-red-400 hover:bg-red-500/20">Logout</button>
+          </nav>
+        )}
       </header>
 
       {/* Content */}
-      {/* Content */}
-      <div className="max-w-7xl mx-auto px-3 sm:px-4 md:px-6 lg:px-8 py-4 sm:py-6">
+      <div className="md:ml-64 max-w-7xl mx-auto px-3 sm:px-4 md:px-6 lg:px-8 py-4 sm:py-6">
         {/* Global Dialogs */}
         <Dialog
           open={showDialog}
@@ -2259,6 +2284,86 @@ const AdminDashboard = () => {
           </DialogContent>
         </Dialog>
 
+        {/* Show Details Dialog */}
+        <Dialog
+          open={Boolean(selectedShowDetails)}
+          onOpenChange={(open) => {
+            if (open) return;
+            showDetailsRequest.current += 1;
+            setSelectedShowDetails(null);
+            setShowDetailsCounts(null);
+            setShowDetailsLoading(false);
+          }}
+        >
+          <DialogContent className="bg-[#1a1a1a] text-white border-gray-800 w-[95vw] sm:max-w-2xl max-h-[90vh] overflow-y-auto rounded-xl">
+            <DialogHeader className="border-b border-gray-800 pb-4">
+              <DialogTitle className="text-xl sm:text-2xl font-bold">
+                {selectedShowDetails?.name}
+              </DialogTitle>
+              
+            </DialogHeader>
+
+            {selectedShowDetails && (
+              <div className="space-y-5 pt-1">
+                <div className="flex justify-center rounded-lg border border-gray-800 bg-black/40 p-4">
+                  {selectedShowDetails.poster_url ? (
+                    <img
+                      src={convertToDirectUrl(selectedShowDetails.poster_url)}
+                      alt={`${selectedShowDetails.name} poster`}
+                      className="h-56 w-40 rounded-md object-cover shadow-lg"
+                    />
+                  ) : (
+                    <div className="flex h-56 w-40 items-center justify-center rounded-md border border-gray-800 bg-[#111111]">
+                      <Library className="h-10 w-10 text-gray-600" />
+                    </div>
+                  )}
+                </div>
+
+                <section className="space-y-4">
+                  <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-500">Description</h3>
+                    <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-gray-300">
+                      {selectedShowDetails.description || "No description available."}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    {[
+                      { label: "Seasons", value: showDetailsCounts?.seasons, icon: Layers },
+                      { label: "Episodes", value: showDetailsCounts?.episodes, icon: Clapperboard },
+                      { label: "Movies", value: showDetailsCounts?.movies, icon: Film },
+                    ].map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <div key={item.label} className="flex items-center gap-3 rounded-lg border border-gray-800 bg-[#111111] p-4">
+                          <div className="rounded-md bg-[#e50914]/10 p-2 text-[#e50914]">
+                            <Icon className="h-4 w-4" />
+                          </div>
+                          <div>
+                            <p className="text-xs text-gray-500">{item.label}</p>
+                            <p className="text-lg font-semibold">
+                              {showDetailsLoading ? "…" : item.value ?? "—"}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex flex-col gap-1 border-t border-gray-800 pt-3 text-xs text-gray-500 sm:flex-row sm:justify-between">
+                    <span>Show ID: {selectedShowDetails.id}</span>
+                    <span>
+                      Added: {selectedShowDetails.created_at
+                        ? new Date(selectedShowDetails.created_at).toLocaleDateString()
+                        : "Date unavailable"}
+                    </span>
+                  </div>
+                </section>
+              </div>
+            )}
+          </DialogContent>
+        </Dialog>
+
         {/* Bulk Report Dialog */}
         <Dialog open={reportDialog} onOpenChange={setReportDialog}>
           <DialogContent className="bg-[#1a1a1a] text-white border-gray-800 max-w-4xl max-h-[90vh] overflow-hidden flex flex-col rounded-lg shadow-2xl">
@@ -2442,8 +2547,8 @@ const AdminDashboard = () => {
           }}
           className="w-full"
         >
-          {/* Sticky Search and Tabs Container */}
-          <div className="sticky top-[52px] sm:top-[64px] z-40 bg-black/95 backdrop-blur-sm -mx-3 sm:-mx-4 md:-mx-6 lg:-mx-8 px-3 sm:px-4 md:px-6 lg:px-8 py-4 border-b border-gray-800">
+          {/* Sticky Search and Filters */}
+          <div className="sticky top-[52px] md:top-0 z-40 bg-black/95 backdrop-blur-sm -mx-3 sm:-mx-4 md:-mx-6 lg:-mx-8 px-3 sm:px-4 md:px-6 lg:px-8 py-4 border-b border-gray-800">
           {/* Search and Filters Section */}
           <div className="mb-4 bg-[#1a1a1a] border border-gray-800 rounded-lg p-3 sm:p-4">
             <div className="flex flex-col md:flex-row gap-4 items-stretch md:items-center">
@@ -2456,7 +2561,7 @@ const AdminDashboard = () => {
                   onChange={(e) => {
                     setAdminSearchQuery(e.target.value);
                     if (e.target.value) setActiveTab("search");
-                    else setActiveTab("shows");
+                    else setActiveTab("overview");
                   }}
                   disabled={loading || bulkLoading}
                 />
@@ -2465,7 +2570,7 @@ const AdminDashboard = () => {
                     onClick={() => {
                       if (loading || bulkLoading) return;
                       setAdminSearchQuery("");
-                      setActiveTab("shows");
+                        setActiveTab("overview");
                     }}
                     disabled={loading || bulkLoading}
                     className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-full hover:bg-white/10 text-gray-500 hover:text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
@@ -2511,63 +2616,84 @@ const AdminDashboard = () => {
             </div>
           </div>
 
-          {/* Responsive Tabs List */}
-          <div className="overflow-x-auto pb-0 -mx-3 sm:mx-0 px-3 sm:px-0 scrollbar-hide">
-            <TabsList className="bg-[#1a1a1a] border border-gray-800 w-full sm:w-auto min-w-max">
-              <TabsTrigger 
-                value="shows" 
-                className="hover:bg-[#3d3d3d] flex-1 sm:flex-none text-sm sm:text-base px-3 sm:px-4"
-                disabled={loading || bulkLoading}
-              >
-                Shows
-              </TabsTrigger>
-              <TabsTrigger 
-                value="seasons" 
-                className="hover:bg-[#3d3d3d] flex-1 sm:flex-none text-sm sm:text-base px-3 sm:px-4"
-                disabled={loading || bulkLoading}
-              >
-                Seasons
-              </TabsTrigger>
-              <TabsTrigger 
-                value="episodes" 
-                className="hover:bg-[#3d3d3d] flex-1 sm:flex-none text-sm sm:text-base px-3 sm:px-4"
-                disabled={loading || bulkLoading}
-              >
-                Episodes
-              </TabsTrigger>
-              <TabsTrigger 
-                value="movies" 
-                className="hover:bg-[#3d3d3d] flex-1 sm:flex-none text-sm sm:text-base px-3 sm:px-4"
-                disabled={loading || bulkLoading}
-              >
-                Movies
-              </TabsTrigger>
-              {adminSearchQuery && (
-                <TabsTrigger 
-                  value="search" 
-                  className="hover:bg-[#3d3d3d] flex-1 sm:flex-none text-sm sm:text-base px-3 sm:px-4 flex items-center gap-2 text-[#e50914] font-bold"
-                  disabled={loading || bulkLoading}
-                >
-                  <Search className="h-4 w-4" />
-                  Results ({totalSearchCount})
-                </TabsTrigger>
-              )}
-            </TabsList>
-          </div>
         </div>
+
+          <TabsContent value="overview" className="mt-4 sm:mt-6">
+            <div className="flex items-center justify-between mb-6">
+              <div>
+                <h2 className="text-2xl sm:text-3xl font-bold">Overview</h2>
+              </div>
+              <Button
+                onClick={() => fetchAllData()}
+                variant="outline"
+                size="sm"
+                disabled={loading || bulkLoading || dataLoading}
+                className="border-gray-700"
+              >
+                Refresh
+              </Button>
+            </div>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+              {dataLoading && listTotals.shows + listTotals.seasons + listTotals.episodes + listTotals.movies === 0
+                ? Array.from({ length: 4 }, (_, index) => (
+                  <div key={index} className="bg-[#151515] border border-gray-800 rounded-xl p-4 sm:p-5" aria-hidden="true">
+                    <div className="mb-6 flex items-center justify-between">
+                      <Skeleton className="h-4 w-16 bg-gray-800" />
+                      <Skeleton className="h-4 w-4 rounded-full bg-gray-800" />
+                    </div>
+                    <Skeleton className="h-8 w-20 bg-gray-800" />
+                  </div>
+                ))
+                : [
+                { label: "Shows", value: listTotals.shows, icon: Library },
+                { label: "Seasons", value: listTotals.seasons, icon: Layers },
+                { label: "Episodes", value: listTotals.episodes, icon: Clapperboard },
+                { label: "Movies", value: listTotals.movies, icon: Film },
+              ].map((stat) => {
+                const Icon = stat.icon;
+                return (
+                  <button
+                    key={stat.label}
+                    onClick={() => setActiveTab(stat.label.toLowerCase())}
+                    className="text-left bg-[#151515] border border-gray-800 rounded-xl p-4 sm:p-5 hover:border-gray-700 transition-colors"
+                  >
+                    <div className="flex items-center justify-between mb-6">
+                      <span className="text-gray-500 text-xs sm:text-sm">{stat.label}</span>
+                      <Icon className="h-4 w-4 text-[#e50914]" />
+                    </div>
+                    <p className="text-2xl sm:text-3xl font-bold">{stat.value}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </TabsContent>
 
           {/* Search Results Tab Content */}
           <TabsContent value="search" className="mt-4 sm:mt-6 animate-in fade-in duration-300">
             {!hasSearchResults ? (
-              <div className="flex flex-col items-center justify-center py-12 sm:py-20 bg-[#1a1a1a] rounded-lg border border-dashed border-gray-800">
-                <Search className="h-10 w-10 text-gray-700 mb-4" />
-                <h3 className="text-lg sm:text-xl font-bold text-gray-400">
-                  {searchPending ? "Searching..." : "No matches found"}
-                </h3>
-                {!searchPending && (
+              searchPending ? (
+                <div role="status" aria-label="Searching catalog" className="space-y-4">
+                  <div className="flex items-center gap-3 text-gray-400">
+                    <span className="h-4 w-4 animate-spin rounded-full border-2 border-gray-700 border-t-[#e50914]" />
+                    <span className="text-sm">Searching catalog…</span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {Array.from({ length: 6 }, (_, index) => (
+                      <div key={index} className="rounded-lg border border-gray-800 bg-[#1a1a1a] p-3 sm:p-4" aria-hidden="true">
+                        <Skeleton className="mb-3 h-40 w-full bg-gray-800 sm:h-48" />
+                        <Skeleton className="mb-2 h-5 w-3/4 bg-gray-800" />
+                        <Skeleton className="h-4 w-full bg-gray-800" />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-col items-center justify-center py-12 sm:py-20 bg-[#1a1a1a] rounded-lg border border-dashed border-gray-800">
+                  <Search className="h-10 w-10 text-gray-700 mb-4" />
+                  <h3 className="text-lg sm:text-xl font-bold text-gray-400">No matches found</h3>
                   <p className="text-gray-600 mt-2 text-sm sm:text-base">Try a different name or adjust your filters.</p>
-                )}
-              </div>
+                </div>
+              )
             ) : (
               <div className="space-y-10">
                 {/* Shows Results */}
@@ -2893,78 +3019,105 @@ const AdminDashboard = () => {
                 </div>
               </div>
 
-            {/* Responsive Show Cards Grid */}
+            {/* Responsive Show Table */}
             <div className="space-y-6">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-                {shows.map((show) => {
-                    const hasPoster =
-                      show.poster_url && show.poster_url.trim() !== "";
-                    return (
-                      <div
-                        key={show.id}
-                        className="bg-[#1a1a1a] border border-gray-800 rounded-lg p-3 sm:p-4 overflow-hidden hover:border-gray-700 transition-colors"
-                      >
-                        {hasPoster ? (
-                          <img
-                            src={convertToDirectUrl(show.poster_url)}
-                            alt={show.name}
-                            className="w-full h-40 sm:h-48 object-cover rounded-lg mb-3"
-                          />
-                        ) : (
-                          <div className="relative w-full h-40 sm:h-48 overflow-hidden rounded-lg mb-3">
-                            <div className="w-full h-full bg-gradient-to-br from-gray-800 to-gray-900 flex items-center justify-center">
-                              <svg
-                                xmlns="http://www.w3.org/2000/svg"
-                                width="24"
-                                height="24"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="2"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                className="lucide lucide-play w-10 h-10 sm:w-12 sm:h-12 text-[#e50914]"
-                                aria-hidden="true"
+              <div className="overflow-hidden rounded-xl border border-gray-800 bg-[#151515]">
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[900px] text-left">
+                    <thead className="bg-[#111111] text-xs uppercase tracking-wider text-gray-500">
+                      <tr>
+                        <th className="px-4 py-3 font-medium">Poster</th>
+                        <th className="px-4 py-3 font-medium">Title</th>
+                        <th className="px-4 py-3 font-medium">Description</th>
+                        <th className="px-4 py-3 font-medium">Poster status</th>
+                        <th className="px-4 py-3 font-medium text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-800">
+                      {dataLoading && shows.length === 0 && Array.from({ length: 5 }, (_, index) => (
+                        <tr key={`loading-show-${index}`} aria-hidden="true">
+                          <td className="px-4 py-3"><Skeleton className="h-16 w-12 bg-gray-800" /></td>
+                          <td className="px-4 py-3"><Skeleton className="h-4 w-36 bg-gray-800" /></td>
+                          <td className="px-4 py-3"><Skeleton className="h-4 w-64 bg-gray-800" /></td>
+                          <td className="px-4 py-3"><Skeleton className="h-6 w-20 rounded-full bg-gray-800" /></td>
+                          <td className="px-4 py-3"><Skeleton className="ml-auto h-8 w-24 bg-gray-800" /></td>
+                        </tr>
+                      ))}
+                      {shows.map((show) => {
+                        const hasPoster = show.poster_url && show.poster_url.trim() !== "";
+                        return (
+                          <tr key={show.id} className="group hover:bg-white/[0.025] transition-colors">
+                            <td className="px-4 py-3">
+                              {hasPoster ? (
+                                <img src={convertToDirectUrl(show.poster_url)} alt={`${show.name} poster`} className="w-12 h-16 rounded-md object-cover bg-gray-900" />
+                              ) : (
+                                <div className="w-12 h-16 rounded-md bg-gray-900 border border-gray-800 flex items-center justify-center" aria-label="No poster">
+                                  <Library className="h-5 w-5 text-gray-600" />
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-4 py-3">
+                              <button
+                                onClick={() => handleEditShow(show)}
+                                className="block max-w-[220px] text-sm font-semibold text-white truncate hover:text-[#e50914]"
+                                title={show.name}
                               >
-                                <polygon points="6 3 20 12 6 21 6 3"></polygon>
-                              </svg>
-                            </div>
-                          </div>
-                        )}
-
-                        <h3 className="text-base sm:text-lg font-semibold mb-2 line-clamp-1 break-words" title={show.name}>
-                          {show.name}
-                        </h3>
-                        {show.description && (
-                          <p className="text-xs sm:text-sm text-gray-400 mb-3 line-clamp-2 break-words">
-                            {show.description}
-                          </p>
-                        )}
-                        <div className="flex gap-2">
-                          <Button
-                            data-testid={`edit-show-${show.id}`}
-                            onClick={() => handleEditShow(show)}
-                            variant="outline"
-                            size="sm"
-                            className="flex-1 text-xs sm:text-sm"
-                            disabled={loading || bulkLoading}
-                          >
-                            <Edit className="mr-1 sm:mr-2 h-3 w-3 sm:h-4 sm:w-4" /> Edit
-                          </Button>
-                          <Button
-                            data-testid={`delete-show-${show.id}`}
-                            onClick={() => handleDeleteShow(show.id)}
-                            variant="destructive"
-                            size="sm"
-                            className="flex-1 text-xs sm:text-sm"
-                            disabled={loading || bulkLoading}
-                          >
-                            <Trash2 className="mr-1 sm:mr-2 h-3 w-3 sm:h-4 sm:w-4" /> Delete
-                          </Button>
-                        </div>
-                      </div>
-                    );
-                  })}
+                                {show.name}
+                              </button>
+                              <span className="text-[11px] text-gray-600">ID {show.id.slice(0, 8)}</span>
+                            </td>
+                            <td className="px-4 py-3 max-w-[360px]">
+                              <p className="text-sm text-gray-400 line-clamp-2">{show.description || "No description"}</p>
+                            </td>
+                            <td className="px-4 py-3">
+                              <span className={`inline-flex rounded-full px-2 py-1 text-[11px] font-semibold ${hasPoster ? "bg-green-500/10 text-green-400" : "bg-yellow-500/10 text-yellow-400"}`}>
+                                {hasPoster ? "Available" : "Missing"}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3">
+                              <div className="flex justify-end gap-2">
+                                <Button
+                                  data-testid={`show-details-${show.id}`}
+                                  onClick={() => openShowDetails(show)}
+                                  variant="outline"
+                                  size="sm"
+                                  aria-label={`View details for ${show.name}`}
+                                  title="View details"
+                                  disabled={loading || bulkLoading}
+                                >
+                                  <Info className="h-3.5 w-3.5" />
+                                </Button>
+                                <Button
+                                  data-testid={`edit-show-${show.id}`}
+                                  onClick={() => handleEditShow(show)}
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={loading || bulkLoading}
+                                >
+                                  <Edit className="h-3.5 w-3.5" />
+                                </Button>
+                                <Button
+                                  data-testid={`delete-show-${show.id}`}
+                                  onClick={() => handleDeleteShow(show.id)}
+                                  variant="destructive"
+                                  size="sm"
+                                  disabled={loading || bulkLoading}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                {!dataLoading && shows.length === 0 && (
+                  <div className="text-center py-10 text-gray-400">
+                    No shows found.
+                  </div>
+                )}
               </div>
 
               {totalShowPages > 1 && (
@@ -2996,11 +3149,6 @@ const AdminDashboard = () => {
               )}
             </div>
 
-            {shows.length === 0 && (
-              <div className="text-center py-8 sm:py-12">
-                <p className="text-gray-400">No shows found. Click "Add Show" to create one.</p>
-              </div>
-            )}
           </TabsContent>
 
           {/* Seasons Tab */}
@@ -3060,7 +3208,16 @@ const AdminDashboard = () => {
 
                   <div className="space-y-6">
                     <div className="space-y-3 sm:space-y-4">
-                      {showsWithSeasons.length === 0 ? (
+                      {dataLoading && showsWithSeasons.length === 0 ? (
+                        <div className="space-y-3" role="status" aria-label="Loading seasons">
+                          {Array.from({ length: 4 }, (_, index) => (
+                            <div key={index} className="space-y-3 rounded-lg border border-gray-800 bg-[#1a1a1a] p-4" aria-hidden="true">
+                              <Skeleton className="h-5 w-48 bg-gray-800" />
+                              <Skeleton className="h-12 w-full bg-gray-800" />
+                            </div>
+                          ))}
+                        </div>
+                      ) : showsWithSeasons.length === 0 ? (
                         <div className="text-center py-8 sm:py-12">
                           <p className="text-gray-400">No seasons found. Click "Add Season" to create one.</p>
                         </div>
@@ -3237,6 +3394,16 @@ const AdminDashboard = () => {
             {/* Episode mapping */}
             <div className="space-y-6">
               <div className="space-y-3 sm:space-y-4">
+                {dataLoading && episodes.length === 0 && (
+                  <div className="space-y-3" role="status" aria-label="Loading episodes">
+                    {Array.from({ length: 5 }, (_, index) => (
+                      <div key={index} className="rounded-lg border border-gray-800 bg-[#1a1a1a] p-4" aria-hidden="true">
+                        <Skeleton className="mb-3 h-5 w-1/3 bg-gray-800" />
+                        <Skeleton className="h-4 w-2/3 bg-gray-800" />
+                      </div>
+                    ))}
+                  </div>
+                )}
                 {episodes.map((episode) => {
                     const show = displayShows.find((s) => s.id === episode.show_id);
                     const season = displaySeasons.find((s) => s.id === episode.season_id);
@@ -3304,7 +3471,7 @@ const AdminDashboard = () => {
                       </div>
                     );
                   })}
-                {episodes.length === 0 && (
+                {!dataLoading && episodes.length === 0 && (
                   <div className="text-center py-8 sm:py-12">
                     <p className="text-gray-400">No episodes found. Click "Add Episode" to create one.</p>
                   </div>
@@ -3413,6 +3580,16 @@ const AdminDashboard = () => {
 
             <div className="space-y-6">
               <div className="space-y-3 sm:space-y-4">
+                {dataLoading && movies.length === 0 && (
+                  <div className="space-y-3" role="status" aria-label="Loading movies">
+                    {Array.from({ length: 5 }, (_, index) => (
+                      <div key={index} className="rounded-lg border border-gray-800 bg-[#1a1a1a] p-4" aria-hidden="true">
+                        <Skeleton className="mb-3 h-5 w-1/3 bg-gray-800" />
+                        <Skeleton className="h-4 w-2/3 bg-gray-800" />
+                      </div>
+                    ))}
+                  </div>
+                )}
                 {movies.map((movie) => {
                     const show = displayShows.find((s) => s.id === movie.show_id);
                     return (
@@ -3479,7 +3656,7 @@ const AdminDashboard = () => {
                       </div>
                     );
                   })}
-                {movies.length === 0 && (
+                {!dataLoading && movies.length === 0 && (
                   <div className="text-center py-8 sm:py-12">
                     <p className="text-gray-400">No movies found. Click "Add Movie" to create one.</p>
                   </div>

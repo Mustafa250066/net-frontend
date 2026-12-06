@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import convertToDirectUrl from "../lib/convert";
 import getShortAlt from "@/lib/fallback";
 import formatDuration from "@/lib/formatDuration";
-import NetflixSpinner from "@/components/NetflixSpinner";
+import DetailPageSkeleton from "@/components/DetailPageSkeleton";
 import { slugify } from "@/lib/utils";
 
 const MovieDetailPage = () => {
@@ -51,7 +51,7 @@ const MovieDetailPage = () => {
   };
 
   if (loading) {
-    return <NetflixSpinner fullScreen />;
+    return <DetailPageSkeleton type="movie" />;
   }
 
   if (!movie) {
