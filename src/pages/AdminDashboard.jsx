@@ -18,6 +18,16 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -96,6 +106,7 @@ const AdminDashboard = () => {
   const [showDialog, setShowDialog] = useState(false);
   const [selectedShowDetails, setSelectedShowDetails] = useState(null);
   const [selectedMovieDetails, setSelectedMovieDetails] = useState(null);
+  const [deleteConfirmation, setDeleteConfirmation] = useState(null);
   const [showDetailsCounts, setShowDetailsCounts] = useState(null);
   const [showDetailsLoading, setShowDetailsLoading] = useState(false);
   const showDetailsRequest = useRef(0);
@@ -431,10 +442,11 @@ const AdminDashboard = () => {
     }
   };
 
-  const handleDeleteShow = async (showId) => {
-    if ( !window.confirm("Are you sure? This will delete all seasons and episodes.")) {
-      return;
-    }
+  const handleDeleteShow = (showId) => {
+    setDeleteConfirmation({ type: "show", id: showId });
+  };
+
+  const performDeleteShow = async (showId) => {
     setLoading(true);
     try {
       await axiosInstance.delete(`/shows/${showId}`);
@@ -606,8 +618,11 @@ const AdminDashboard = () => {
     }
   };
 
-  const handleDeleteSeason = async (seasonId) => {
-    if (!window.confirm("Are you sure? This will delete all episodes.")) return;
+  const handleDeleteSeason = (seasonId) => {
+    setDeleteConfirmation({ type: "season", id: seasonId });
+  };
+
+  const performDeleteSeason = async (seasonId) => {
     setLoading(true);
     try {
       await axiosInstance.delete(`/seasons/${seasonId}`);
@@ -822,8 +837,11 @@ const AdminDashboard = () => {
     }
   };
 
-  const handleDeleteEpisode = async (episodeId) => {
-    if (!window.confirm("Are you sure?")) return;
+  const handleDeleteEpisode = (episodeId) => {
+    setDeleteConfirmation({ type: "episode", id: episodeId });
+  };
+
+  const performDeleteEpisode = async (episodeId) => {
     setLoading(true);
     try {
       await axiosInstance.delete(`/episodes/${episodeId}`);
@@ -940,8 +958,11 @@ const AdminDashboard = () => {
     }
   };
 
-  const handleDeleteMovie = async (movieId) => {
-    if (!window.confirm("Are you sure?")) return;
+  const handleDeleteMovie = (movieId) => {
+    setDeleteConfirmation({ type: "movie", id: movieId });
+  };
+
+  const performDeleteMovie = async (movieId) => {
     setLoading(true);
     try {
       await axiosInstance.delete(`/movies/${movieId}`);
@@ -971,15 +992,17 @@ const AdminDashboard = () => {
   };
 
   // Bulk Delete logic
-  const handleBulkDelete = async (type) => {
+  const handleBulkDelete = (type) => {
     let ids = [];
     if (type === "seasons") ids = selectedSeasons;
     else if (type === "episodes") ids = selectedEpisodes;
     else if (type === "movies") ids = selectedMovies;
 
     if (ids.length === 0) return;
-    if (!window.confirm(`Are you sure you want to delete ${ids.length} ${type}?`)) return;
+    setDeleteConfirmation({ type, ids: [...ids] });
+  };
 
+  const performBulkDelete = async (type, ids) => {
     setLoading(true);
     let success = 0;
     let fail = 0;
@@ -1002,6 +1025,25 @@ const AdminDashboard = () => {
 
     fetchAllData();
     setLoading(false);
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteConfirmation || loading || bulkLoading) return;
+    const target = deleteConfirmation;
+
+    if (target.ids) {
+      await performBulkDelete(target.type, target.ids);
+    } else if (target.type === "show") {
+      await performDeleteShow(target.id);
+    } else if (target.type === "season") {
+      await performDeleteSeason(target.id);
+    } else if (target.type === "episode") {
+      await performDeleteEpisode(target.id);
+    } else if (target.type === "movie") {
+      await performDeleteMovie(target.id);
+    }
+
+    setDeleteConfirmation(null);
   };
 
   // ------------------------------------------
@@ -1582,6 +1624,51 @@ const AdminDashboard = () => {
       {/* Content */}
       <div className="md:ml-64 max-w-7xl mx-auto px-3 sm:px-4 md:px-6 lg:px-8 py-4 sm:py-6">
         {/* Global Dialogs */}
+        <AlertDialog
+          open={Boolean(deleteConfirmation)}
+          onOpenChange={(open) => {
+            if (loading || bulkLoading) return;
+            if (!open) setDeleteConfirmation(null);
+          }}
+        >
+          <AlertDialogContent className="border-gray-800 bg-[#1a1a1a] text-white">
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {deleteConfirmation?.ids
+                  ? `Delete ${deleteConfirmation.ids.length} ${deleteConfirmation.type}?`
+                  : `Delete ${deleteConfirmation?.type}?`}
+              </AlertDialogTitle>
+              <AlertDialogDescription className="text-gray-400">
+                {deleteConfirmation?.ids
+                  ? `This will permanently delete the selected ${deleteConfirmation.type}. This action cannot be undone.`
+                  : deleteConfirmation?.type === "show"
+                    ? "This will permanently delete this show and all of its seasons, episodes, and movies. This action cannot be undone."
+                    : deleteConfirmation?.type === "season"
+                      ? "This will permanently delete this season and all of its episodes. This action cannot be undone."
+                      : `This will permanently delete this ${deleteConfirmation?.type}. This action cannot be undone.`}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel
+                disabled={loading || bulkLoading}
+                className="border-gray-700 bg-transparent text-white hover:bg-white/10 hover:text-white"
+              >
+                Cancel
+              </AlertDialogCancel>
+              <AlertDialogAction
+                onClick={(event) => {
+                  event.preventDefault();
+                  confirmDelete();
+                }}
+                disabled={loading || bulkLoading}
+                className="bg-[#e50914] text-white hover:bg-[#b00710]"
+              >
+                {loading ? "Deleting..." : "Delete"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
         <Dialog
           open={showDialog}
           onOpenChange={(open) => {
